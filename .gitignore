@@ -1,0 +1,9 @@
+node_modules/
+dist/
+rust/target/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+.nexus/

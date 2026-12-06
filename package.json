@@ -1,0 +1,29 @@
+{
+  "name": "nexus-ai",
+  "version": "1.0.0",
+  "description": "Nexus AI — collaborative multi-agent terminal intelligence for macOS, powered by your existing AI CLI subscriptions",
+  "license": "MIT",
+  "private": true,
+  "type": "commonjs",
+  "bin": {
+    "nexus": "bin/nexus"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:rust": "cargo build --release --manifest-path rust/Cargo.toml",
+    "test": "npm run build && node --test --test-concurrency=1 dist/tests/*.test.js",
+    "test:ts": "node --test --test-concurrency=1 dist/tests/*.test.js",
+    "test:python": "python3 -m unittest discover -s python/tests",
+    "test:rust": "cargo test --release --manifest-path rust/Cargo.toml",
+    "test:all": "npm run build:rust && npm run build && npm run test:rust && npm run test:python && npm run test:ts",
+    "test:real": "npm run build && NEXUS_REAL_TEST=1 node --test dist/tests/integration/*.test.js",
+    "start": "node dist/src/cli/main.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "typescript": "~5.9.3"
+  }
+}

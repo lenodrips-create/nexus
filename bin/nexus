@@ -1,0 +1,24 @@
+#!/bin/bash
+# Nexus AI launcher. Resolves its real location (it is usually symlinked into
+# ~/.local/bin), loads the environment and starts the TypeScript CLI.
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+NEXUS_ROOT="$(cd -P "$(dirname "$src")/.." && pwd)"
+export NEXUS_ROOT
+. "$NEXUS_ROOT/scripts/env.sh" || exit 1
+
+case "${1:-}" in
+  # These must work even when the TypeScript build is missing or broken.
+  doctor) shift; exec /bin/bash "$NEXUS_ROOT/scripts/doctor.sh" "$@" ;;
+  uninstall) shift; exec /bin/bash "$NEXUS_ROOT/scripts/uninstall.sh" "$@" ;;
+esac
+
+if [ ! -f "$NEXUS_ROOT/dist/src/cli/main.js" ]; then
+  echo "nexus: Nexus has not been built yet. Run: $NEXUS_ROOT/install.sh" >&2
+  exit 1
+fi
+exec "$NEXUS_NODE" "$NEXUS_ROOT/dist/src/cli/main.js" "$@"

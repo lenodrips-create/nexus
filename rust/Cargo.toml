@@ -1,0 +1,24 @@
+[package]
+name = "nexus-core"
+version = "1.0.0"
+edition = "2021"
+description = "Nexus AI performance core: subprocess management, task queue, streaming IPC, file search and system stats"
+license = "MIT"
+rust-version = "1.74"
+
+[[bin]]
+name = "nexus-core"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+libc = "0.2"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

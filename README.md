@@ -1,0 +1,196 @@
+# Nexus AI — Collaborative Terminal Intelligence
+
+Nexus AI is a native macOS terminal application where a team of AI agents plans, debates, writes code, reviews it and reports back, all inside Terminal.app (or iTerm2, Ghostty, kitty…). It is not a web app, not Electron and not a simulation: every agent turn is a real call to an AI command-line tool **you are already logged in to with your own subscription**.
+
+```
+ NEXUS AI                                                                         v1.0.0
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SESSION my-app  │  MODE team  │  Idle  │  00:00:24  │  turns 4/40
+ PROVIDERS 1 connected (claude)  │  CPU 2%  MEM 719 MB/16 GB  nexus 81 MB
+ ARCHITECT      Idle                         DEVELOPER      Idle
+ REVIEWER       Idle                         DEBUGGER       Idle
+ SECURITY       Idle                         RESEARCHER     Idle
+ PROJECT MGR    Idle
+ All 7 agents run on the same underlying model (claude:default). They are separate
+ role-prompted instances of one model, not independent AI models.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [Project Manager] Writing the final report │ claude:default ✓
+  The team finished the objective. The developer wrote the greeting, and the reviewer
+  checked that it meets the constraints and approved it...
+ ✓ Run COMPLETED — report saved to ~/.nexus/reports/20261206-200051-e86ebf.md
+ TASKS (2/2 done) — Tab to focus, ↑↓ select, Enter expand
+ ▸ ✓ t1         DEVELOPER  Write greeting
+ ▸ ✓ t2         REVIEWER   Verify greeting
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ nexus >
+```
+*(A real screen captured from a pseudo-terminal running a team session with Claude Code.)*
+
+## How it works, in one paragraph
+
+You give Nexus an objective. A **Project Manager** agent breaks it into tasks with dependencies. **Architect, Developer, Reviewer, Debugger, Security Analyst and Researcher** agents work those tasks, in parallel where possible, and exchange structured messages: questions, challenges, reviews, votes and conflict flags. Every proposed file change is shown to you as a diff and only written after you approve it, and every file Nexus changes is backed up so a session can be rolled back. Finally, the PM writes a combined report. That report is honest: work is only marked *completed* when it actually succeeded.
+
+## Requirements
+
+| | |
+|---|---|
+| macOS | 12 Monterey or newer, Apple Silicon or Intel (Linux works for development) |
+| Node.js | 18.17+ (`brew install node`) |
+| Python | 3.9+ with sqlite3, which the macOS system Python has (`brew install python` otherwise) |
+| Rust | 1.74+ to build the native core (`brew install rust`) |
+| An AI CLI | at least one of the providers below, logged in with your account |
+
+No Docker, no VMs, no servers, and no API keys.
+
+## Install (macOS)
+
+```bash
+git clone https://github.com/lenodrips-create/conclave.git
+cd conclave
+chmod +x install.sh
+./install.sh
+```
+
+The installer:
+
+1. Detects your Mac: macOS version, CPU architecture (including Rosetta), memory, shell, Homebrew, Node, Python, Rust and AI CLIs.
+2. Lists anything missing and **asks before installing it** with Homebrew. It never runs `sudo`, never installs Homebrew itself and never installs npm packages globally.
+3. Builds the Rust core (`cargo build --release`), the TypeScript app (`npm ci && npm run build`) and an isolated Python environment (`.venv`).
+4. Creates `~/.nexus/` (config, memory database, backups, reports, logs).
+5. Links `~/.local/bin/nexus` and, after asking, adds that folder to your PATH in `~/.zshrc` (or `~/.bash_profile`).
+6. Runs `nexus doctor`.
+
+Open a new Terminal window afterwards (or `source ~/.zshrc`), then run:
+
+```bash
+nexus providers     # which AI subscriptions are ready
+nexus               # interactive session in the current folder
+```
+
+Options: `./install.sh --yes` answers yes to every prompt, and `--no-path` leaves your shell startup files alone. See [docs/INSTALL-macOS.md](docs/INSTALL-macOS.md) for step-by-step details and manual installation.
+
+## AI providers: your subscriptions, no API billing
+
+Nexus drives the **official CLIs** of AI services. Each one authenticates with the login you already did in that CLI, using your existing plan.
+
+| Provider | CLI | Log in with | Adapter status |
+|---|---|---|---|
+| Claude | `claude` (Claude Code) | `claude` → `/login` (Pro/Max) | integration-tested end-to-end |
+| OpenAI | `codex` (Codex CLI) | `codex login` → ChatGPT account | flags and JSON events verified |
+| Google | `gemini` (Gemini CLI) | `gemini` → Login with Google | flags and JSON events verified |
+| GitHub | `copilot` (Copilot CLI) | `copilot` → `/login` | flags verified (optional) |
+| Local | `ollama` | none (runs on your Mac) | flags verified (optional) |
+
+What Nexus refuses to do:
+
+- **No pay-per-token billing by accident.** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and similar variables are **removed** from the environment of every AI process, so the CLIs use your subscription login. A CLI that is logged in *only* with an API key is shown as unavailable. (You can opt in with `providers.allowPaidApiKeys`, but nothing ever falls back to it silently.)
+- **No API keys required, no passwords stored, no browser cookies, no private endpoints, no browser automation, no rate-limit circumvention.** Web apps without an official CLI (ChatGPT web, Claude.ai web) are listed as *not supported*, with the reason.
+- **Usage limits are surfaced, not dodged.** When a CLI reports a limit, the agent is marked *Limited*, you see the reset time, and its tasks move to another available agent.
+
+Agents may all share one provider, or you can mix them:
+
+```bash
+nexus team "Add OAuth login" --agent-provider reviewer=codex --agent-provider security=gemini
+```
+
+Nexus always tells you whether agents are **separate instances of the same model** or **genuinely different models** (see `nexus agents`).
+
+## Modes
+
+| Command | What happens |
+|---|---|
+| `nexus team "<objective>"` | PM plans tasks with dependencies; agents execute them in parallel, discuss, and report |
+| `nexus debate "<question>"` | Agents take independent positions, critique each other, vote; similarity analysis measures consensus |
+| `nexus develop "<objective>"` | 13 phases: requirements → design → plan (you approve) → implementation → tests → fix loop → review → security → final report |
+| `nexus debug [dir] ["<issue>"]` | Reproduce, investigate (with fast code search), fix, verify |
+| `nexus review [dir]` | Read-only: reviewer, security analyst and architect inspect the code (nothing is modified) |
+| `nexus solo "<task>" --agent <role>` | One agent |
+| `nexus parallel "<objective>"` | Independent tasks at once; duplicate work is detected and dropped |
+| `nexus research "<question>"` | Researcher, architect and PM analyse and write a report |
+
+Plain `nexus` opens the interactive interface. Type an objective and press Enter. Switch modes with `/team`, `/debate`, etc. Type `/help` for all commands.
+
+## Commands
+
+```
+nexus                      interactive session          nexus history [list|show|search|export|delete]
+nexus init [dir]           project config               nexus resume <session> [follow-up]
+nexus start [dir]          interactive session          nexus rollback [session]
+nexus providers [--json]   provider/login/billing       nexus config [show|get|set|edit|validate|reset]
+nexus agents               team + model diversity       nexus doctor
+nexus status               running sessions, resources  nexus stop [--all]
+nexus help | --version                                  nexus uninstall
+```
+
+Useful flags: `--provider/-p`, `--model/-m`, `--agent-provider role=id`, `--agents a,b`, `--read-only`, `--auto-edit`, `--plain`, `--max-turns`, `--concurrency`, `--timeout`, `-C <dir>`, `--no-color`.
+
+## Keyboard (interactive interface)
+
+| Key | Action |
+|---|---|
+| Enter | run the objective / command |
+| PgUp / PgDn, Shift-↑/↓ | scroll the conversation |
+| ↑ / ↓ | input history |
+| Tab / Ctrl-T | focus / toggle the task list (↑↓ select, Enter expands a task) |
+| Ctrl-C or `/cancel` | stop the current run; with nothing running, press twice to quit |
+| Esc | leave the task list / skip a question |
+| Ctrl-L | redraw · Ctrl-D quit |
+| `y` / `n` / `a` | approve / decline / always-allow in approval dialogs |
+
+The interface adapts to window resizes, honours `NO_COLOR` and `TERM=dumb`, uses ASCII when the locale is not UTF-8, and falls back to line output (`--plain`) when stdout is not a terminal.
+
+## Safety model
+
+- **Project-directory jail:** agents can only touch files inside the project. `..`, absolute paths and symlinks that lead outside are refused.
+- **Diff previews and approvals:** every write or delete is shown as a unified diff and needs approval (or `--auto-edit` for edits only).
+- **Backups and rollback:** each changed file is backed up under `~/.nexus/backups/<session>/`, and `nexus rollback` restores it.
+- **Commands:** only allowlisted commands (tests, builds, `git status`…) run without asking. Installs, deletes, network pipes and system-configuration commands are flagged high-risk and always ask. **`sudo`, `su`, `doas` and disk-wiping commands are always refused.**
+- **Credentials:** `.env`, keys, `.ssh`, `.aws` and similar files are never sent to an AI provider and need explicit approval to modify. Secrets are redacted before anything is stored in memory.
+- **Untrusted data:** project files, command output and documents are given to agents inside `<untrusted-data>` tags, and agents are told never to follow instructions found there. AI output is stripped of terminal escape sequences before display.
+- **AI CLIs run without their own tools:** Claude Code is called with `--tools ""`, Codex with `--sandbox read-only` and Gemini with `--approval-mode plan`. Only Nexus writes files, after your approval.
+- **Read-only mode:** `--read-only` or `review` mode never writes or runs anything.
+
+## Memory
+
+Everything is stored locally in SQLite at `~/.nexus/memory.db`, readable only by you (mode 600). It holds sessions, messages, requirements, decisions, tasks, discoveries, file references and preferences, with full-text search. Long histories are compressed into summaries so prompts stay within budget. Use `nexus history search "<text>"`, `nexus history export <id> --format md`, `nexus history delete <id>` and `nexus resume <id>`.
+
+## Architecture
+
+| Language | Responsibility | Where |
+|---|---|---|
+| TypeScript | CLI, orchestration, agents, provider adapters, terminal UI, sessions | `src/` |
+| Python (stdlib only) | memory (SQLite/FTS5), context compression, response parsing, proposal comparison and voting, duplicate detection, code analysis, file indexing, secret redaction | `python/` |
+| Rust | process supervisor (process groups, streaming, timeouts, stall detection, bounded output, concurrency queue), system stats, parallel code search | `rust/` |
+| Bash | install, uninstall, doctor, launcher, environment, approved-command runner | `install.sh`, `scripts/`, `bin/nexus` |
+
+The three runtimes talk over JSON-lines on stdin/stdout. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Development
+
+```bash
+npm run build          # TypeScript
+npm run build:rust     # Rust core
+npm test               # TypeScript suite (uses a clearly labelled MOCK provider; never an AI)
+npm run test:python    # Python unit tests
+npm run test:rust      # Rust unit tests
+npm run test:all       # everything
+npm run test:real      # REAL integration test against your logged-in Claude Code CLI
+```
+
+The automated suites use `tests/fixtures/mock-agent.js`. It is a deterministic test double labelled **MOCK (test double — not an AI)** and is only available when `NEXUS_ENABLE_MOCK=1`; the app never offers it to users. `npm run test:real` exercises the real Claude Code CLI with your subscription.
+
+## Documentation
+
+- [docs/INSTALL-macOS.md](docs/INSTALL-macOS.md): installation in detail
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md): every setting
+- [docs/PROVIDERS.md](docs/PROVIDERS.md): how each AI CLI is invoked and detected
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): common problems
+- [docs/EXAMPLES.md](docs/EXAMPLES.md): example sessions
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROTOCOL.md](docs/PROTOCOL.md): internals
+
+## Uninstall
+
+```bash
+nexus uninstall            # asks before each step; keeps ~/.nexus unless you say so
+nexus uninstall --purge    # also delete memory, backups and reports
+```
