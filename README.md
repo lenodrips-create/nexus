@@ -1,4 +1,22 @@
-# Nexus AI — Collaborative Terminal Intelligence
+<div align="center">
+
+<img src="assets/logo.png" alt="Nexus" width="420">
+
+### Collaborative Terminal Intelligence
+
+A team of AI agents in your terminal, each with its own job and its own AI.
+
+[![macOS](https://img.shields.io/badge/platform-macOS-1f10ff?style=flat-square)](#install-macos)
+[![license](https://img.shields.io/badge/license-MIT-1f10ff?style=flat-square)](LICENSE)
+[![roles](https://img.shields.io/badge/roles-25-1f10ff?style=flat-square)](docs/ROLES.md)
+[![no API keys](https://img.shields.io/badge/API%20keys-not%20required-1f10ff?style=flat-square)](#ai-providers-your-subscriptions-no-api-billing)
+[![docs](https://img.shields.io/badge/docs-read-1f10ff?style=flat-square)](docs/)
+
+[Install](#install-macos) · [Roles](#roles-give-each-ai-a-job) · [Modes](#modes) · [Keyboard](#keyboard-interactive-interface) · [How to change roles](#how-to-change-roles)
+
+</div>
+
+---
 
 Nexus AI is a native macOS terminal application where a team of AI agents plans, debates, writes code, reviews it and reports back, all inside Terminal.app (or iTerm2, Ghostty, kitty…). It is not a web app, not Electron and not a simulation: every agent turn is a real call to an AI command-line tool **you are already logged in to with your own subscription**.
 
@@ -99,6 +117,9 @@ nexus roles on frontend tester database
 nexus roles set frontend codex
 nexus roles only pm,frontend,backend,tester
 ```
+
+<p align="center"><img src="assets/role-picker.png" alt="The role picker: 25 roles, each with its own AI" width="820"></p>
+<p align="center"><em>The role picker (Ctrl-R), captured from a real terminal.</em></p>
 
 Full guide: [docs/ROLES.md](docs/ROLES.md).
 
@@ -211,3 +232,30 @@ The automated suites use `tests/fixtures/mock-agent.js`. It is a deterministic t
 nexus uninstall            # asks before each step; keeps ~/.nexus unless you say so
 nexus uninstall --purge    # also delete memory, backups and reports
 ```
+
+## How to change roles
+
+**In the interface (easiest):** run `nexus`, press **Ctrl-R**, then:
+
+| Key | What it does |
+|---|---|
+| ↑ ↓ | move through the 25 roles |
+| Space | turn the selected role on or off |
+| ← → | choose which AI the role uses |
+| Enter | save and go back |
+| Esc | close without changing anything |
+
+Roles can only be changed while nothing is running. Your choices are saved, so they are still there next time.
+
+**From the command line:**
+
+```bash
+nexus roles
+nexus roles on frontend tester
+nexus roles off tester
+nexus roles set frontend codex
+nexus roles only pm,frontend,backend,tester
+nexus roles reset
+```
+
+More in [docs/ROLES.md](docs/ROLES.md).
