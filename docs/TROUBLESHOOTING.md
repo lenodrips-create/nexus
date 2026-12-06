@@ -16,8 +16,27 @@ Open a new Terminal window, or run `source ~/.zshrc`. Check that `~/.local/bin` 
 **`Please run the installer as your normal user, not as root/sudo.`**
 Don't use `sudo ./install.sh`. Nexus installs only into your home folder.
 
-**Homebrew not found**
-The installer won't install Homebrew for you. Install it from https://brew.sh (the official one-line command), or install Node, Python and Rust another way, then rerun `./install.sh`.
+**Homebrew not found, or "Homebrew on macOS is only supported on Apple Silicon"**
+You don't need Homebrew. Install Node.js from https://nodejs.org. Install Rust with the official installer, running these one at a time:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+```
+
+```bash
+source "$HOME/.cargo/env"
+```
+
+Then run `./install.sh` again from the Nexus folder. macOS already includes Python.
+
+**`Required tools are still missing`**
+The installer stops before linking `nexus`, which is why `nexus: command not found` follows. Install the tool it names (see above) and run `./install.sh` again from the Nexus folder.
+
+**`no such file or directory` when running `./install.sh`**
+You are in the wrong folder. Run `cd ~/nexus-ai` (or wherever you cloned it) first.
+
+**Errors after pasting commands into Terminal**
+zsh treats a pasted `#` comment as a command. Paste only the command, without any `# ...` text.
 
 **`cargo build` fails on an old Rust**
 Nexus needs Rust 1.74+. Run `rustup update` (or `brew upgrade rust`).

@@ -10,14 +10,18 @@ Nexus reads, in order (later wins):
 Files are JSON. Comments (`//`, `/* */`) and trailing commas are allowed. Every file is validated on load. Invalid values are reported with their path and Nexus refuses to start rather than guessing.
 
 ```bash
-nexus config show                          # effective configuration and its sources
+nexus config show
 nexus config get collaboration.maxTurns
 nexus config set collaboration.maxTurns 60
 nexus config set --project permissions.mode read-only
-nexus config edit                          # opens $EDITOR, validates on save
+nexus config edit
 nexus config validate
-nexus config reset                         # back to defaults (asks first)
+nexus config reset
 ```
+
+- `nexus config show`: effective configuration and its sources
+- `nexus config edit`: opens $EDITOR, validates on save
+- `nexus config reset`: back to defaults (asks first)
 
 ## Settings
 

@@ -89,8 +89,7 @@ command -v git >/dev/null 2>&1 && nx_ok "git $(nx_extract_version "$(git --versi
 install_with_brew() {
   local formula=$1 why=$2
   if [ -z "$BREW" ]; then
-    nx_hint "Install Homebrew from https://brew.sh (it asks for your password itself), then re-run ./install.sh"
-    nx_hint "or install $formula manually."
+    nx_hint "Homebrew is not installed. You do not need it: see the no-Homebrew steps below."
     return 1
   fi
   if nx_confirm "Install $formula with Homebrew ($why)?" n; then
@@ -102,9 +101,13 @@ install_with_brew() {
 
 for dep in $(echo "$MISSING" | tr ' ' '\n' | sort -u); do
   case "$dep" in
-    node) install_with_brew node "JavaScript runtime for the Nexus CLI" ;;
+    node) install_with_brew node "JavaScript runtime for the Nexus CLI" || nx_hint "Node.js without Homebrew: download the installer from https://nodejs.org, then run ./install.sh again" ;;
     python) nx_is_macos && nx_hint "macOS: 'xcode-select --install' also provides python3 3.9"; install_with_brew python "Python 3 for memory and analysis" ;;
-    rust) install_with_brew rust "compiler for the Nexus performance core" || nx_hint "or use rustup: https://rustup.rs" ;;
+    rust) install_with_brew rust "compiler for the Nexus performance core" || {
+      nx_hint "Rust without Homebrew (official installer). Run these two commands, one at a time, then ./install.sh again:"
+      nx_hint "  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"
+      nx_hint "  source \"\$HOME/.cargo/env\""
+    } ;;
   esac
 done
 nx_extend_path
@@ -113,7 +116,7 @@ check_node >/dev/null || FAILED=1
 check_python >/dev/null || FAILED=1
 check_rust >/dev/null || FAILED=1
 if [ $FAILED = 1 ]; then
-  nx_fail "Required tools are still missing. Install them and run ./install.sh again."
+  nx_fail "Required tools are still missing, so the nexus command was NOT installed yet. Install them (hints above) and run ./install.sh again from this folder."
   exit 1
 fi
 

@@ -194,14 +194,21 @@ While agents work, their names show a spinner and what they are doing (*Planning
 ## More commands to try
 
 ```bash
-nexus review --read-only                       # nothing can be modified
+nexus review --read-only
 nexus develop "Add a --json flag to the export command"
 nexus debug . "npm test fails with ECONNREFUSED in api.test.ts"
 nexus team "Add rate limiting" --agent-provider reviewer=codex --agent-provider security=gemini
-nexus roles on frontend tester                  # add roles to the team (or press Ctrl-R in the interface)
-nexus roles set tester codex                    # give one role its own AI
+nexus roles on frontend tester
+nexus roles set tester codex
 nexus team "Add a settings page" --agents pm,frontend,backend,tester
 nexus history search "rate limiting"
-nexus resume d184a3 "Also add a test for ß"          # any unique part of the session id
-nexus rollback                                  # undo the latest session's file changes
+nexus resume d184a3 "Also add a test for ß"
+nexus rollback
 ```
+
+- `nexus review --read-only`: nothing can be modified
+- `nexus roles on frontend tester`: add roles to the team (or press Ctrl-R in the interface)
+- `nexus roles set tester codex`: give one role its own AI
+- `nexus resume d184a3 "Also add a test for ß"`: any unique part of the session id
+- `nexus rollback`: undo the latest session's file changes
+

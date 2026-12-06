@@ -53,19 +53,34 @@ You give Nexus an objective. A **Project Manager** agent breaks it into tasks wi
 | | |
 |---|---|
 | macOS | 12 Monterey or newer, Apple Silicon or Intel (Linux works for development) |
-| Node.js | 18.17+ (`brew install node`) |
-| Python | 3.9+ with sqlite3, which the macOS system Python has (`brew install python` otherwise) |
-| Rust | 1.74+ to build the native core (`brew install rust`) |
+| Node.js | 18.17+ |
+| Python | 3.9+ with sqlite3, which the macOS system Python has |
+| Rust | 1.74+ to build the native core |
 | An AI CLI | at least one of the providers below, logged in with your account |
 
 No Docker, no VMs, no servers, and no API keys.
 
+> **Intel Mac, or Homebrew won't install?** You don't need Homebrew. Get Node.js from [nodejs.org](https://nodejs.org) and Rust with the two commands in [Installing Rust without Homebrew](#installing-rust-without-homebrew). macOS already includes Python.
+
 ## Install (macOS)
 
+Run each command on its own, one at a time, in Terminal. Copy only the command, not any text around it.
+
+**1. Download Nexus into your home folder:**
+
 ```bash
-git clone https://github.com/lenodrips-create/conclave.git
-cd conclave
-chmod +x install.sh
+git clone https://github.com/lenodrips-create/conclave.git ~/nexus-ai
+```
+
+**2. Go into that folder.** Every install command must be run from here, otherwise you get "no such file or directory":
+
+```bash
+cd ~/nexus-ai
+```
+
+**3. Run the installer:**
+
+```bash
 ./install.sh
 ```
 
@@ -78,14 +93,64 @@ The installer:
 5. Links `~/.local/bin/nexus` and, after asking, adds that folder to your PATH in `~/.zshrc` (or `~/.bash_profile`).
 6. Runs `nexus doctor`.
 
-Open a new Terminal window afterwards (or `source ~/.zshrc`), then run:
+**4. Open a new Terminal window**, then check that everything is ready:
 
 ```bash
-nexus providers     # which AI subscriptions are ready
-nexus               # interactive session in the current folder
+nexus doctor
+```
+
+It should end with "No problems found." Then start Nexus in a project folder:
+
+```bash
+cd ~/my-project
+```
+
+```bash
+nexus
 ```
 
 Options: `./install.sh --yes` answers yes to every prompt, and `--no-path` leaves your shell startup files alone. See [docs/INSTALL-macOS.md](docs/INSTALL-macOS.md) for step-by-step details and manual installation.
+
+### Installing Rust without Homebrew
+
+If the installer says `Rust/Cargo not found` (common on Intel Macs, where Homebrew may refuse to install), install Rust with the official installer. Run these two commands one at a time:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+```
+
+```bash
+source "$HOME/.cargo/env"
+```
+
+Then run `./install.sh` again from `~/nexus-ai`.
+
+### Update to the newest version
+
+```bash
+cd ~/nexus-ai
+```
+
+```bash
+git pull
+```
+
+```bash
+./install.sh --yes --no-path
+```
+
+### Something went wrong?
+
+| What you see | What to do |
+|---|---|
+| `zsh: command not found: nexus` | The installer stopped before finishing, usually because a tool was missing. Run `./install.sh` again from `~/nexus-ai` and read the last lines. If it succeeded, open a **new** Terminal window. |
+| `Required tools are still missing` | The installer lists which one. Rust: see above. Node: install from [nodejs.org](https://nodejs.org). Then run `./install.sh` again. |
+| `Homebrew on macOS is only supported on Apple Silicon` | Skip Homebrew. Use the Rust commands above and nodejs.org for Node. |
+| `no such file or directory` | You are in the wrong folder. Run `cd ~/nexus-ai` first. |
+| `zsh: command not found: #` or errors after pasting | You pasted a comment line (starting with `#`). Paste only the command. |
+| `No supported AI CLI found` | Install and log in to at least one, see [AI providers](#ai-providers-your-subscriptions-no-api-billing). |
+
+More fixes are in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## AI providers: your subscriptions, no API billing
 
@@ -206,14 +271,22 @@ The three runtimes talk over JSON-lines on stdin/stdout. See [docs/ARCHITECTURE.
 ## Development
 
 ```bash
-npm run build          # TypeScript
-npm run build:rust     # Rust core
-npm test               # TypeScript suite (uses a clearly labelled MOCK provider; never an AI)
-npm run test:python    # Python unit tests
-npm run test:rust      # Rust unit tests
-npm run test:all       # everything
-npm run test:real      # REAL integration test against your logged-in Claude Code CLI
+npm run build
+npm run build:rust
+npm test
+npm run test:python
+npm run test:rust
+npm run test:all
+npm run test:real
 ```
+
+- `npm run build`: TypeScript
+- `npm run build:rust`: Rust core
+- `npm test`: TypeScript suite (uses a clearly labelled MOCK provider; never an AI)
+- `npm run test:python`: Python unit tests
+- `npm run test:rust`: Rust unit tests
+- `npm run test:all`: everything
+- `npm run test:real`: REAL integration test against your logged-in Claude Code CLI
 
 The automated suites use `tests/fixtures/mock-agent.js`. It is a deterministic test double labelled **MOCK (test double — not an AI)** and is only available when `NEXUS_ENABLE_MOCK=1`; the app never offers it to users. `npm run test:real` exercises the real Claude Code CLI with your subscription.
 
@@ -229,9 +302,12 @@ The automated suites use `tests/fixtures/mock-agent.js`. It is a deterministic t
 ## Uninstall
 
 ```bash
-nexus uninstall            # asks before each step; keeps ~/.nexus unless you say so
-nexus uninstall --purge    # also delete memory, backups and reports
+nexus uninstall
+nexus uninstall --purge
 ```
+
+- `nexus uninstall`: asks before each step; keeps ~/.nexus unless you say so
+- `nexus uninstall --purge`: also delete memory, backups and reports
 
 ## How to change roles
 

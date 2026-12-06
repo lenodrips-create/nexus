@@ -34,7 +34,7 @@ The installer is interactive and **asks before every change** to your system:
 
 The installer **never**:
 - runs `sudo`, or runs as root;
-- installs Homebrew for you (it prints the official command if Homebrew is missing);
+- installs Homebrew (Homebrew is optional: for Node and Rust it prints non-Homebrew steps instead);
 - installs npm packages globally;
 - installs AI CLIs or logs in to anything for you.
 
@@ -47,9 +47,12 @@ Flags:
 …or run `source ~/.zshrc`. Then:
 
 ```bash
-nexus doctor       # should end with "No problems found."
-nexus providers    # shows which AI CLIs are ready
+nexus doctor
+nexus providers
 ```
+
+- `nexus doctor`: should end with "No problems found."
+- `nexus providers`: shows which AI CLIs are ready
 
 ## 4. Connect at least one AI subscription
 
@@ -57,20 +60,27 @@ Install and log in to any of these with your own account (see [PROVIDERS.md](PRO
 
 ```bash
 # Claude (Pro / Max)
-npm install -g @anthropic-ai/claude-code    # or: brew install --cask claude-code
-claude                                      # then /login
+npm install -g @anthropic-ai/claude-code
+claude
 
 # ChatGPT (Plus / Pro / Team) via Codex CLI
-brew install codex                          # or: npm install -g @openai/codex
-codex login                                 # choose "Sign in with ChatGPT"
+brew install codex
+codex login
 
 # Google account via Gemini CLI
-brew install gemini-cli                     # or: npm install -g @google/gemini-cli
-gemini                                      # choose "Login with Google"
+brew install gemini-cli
+gemini
 
 # Optional: fully local models
 brew install ollama && ollama pull llama3.2
 ```
+
+- `npm install -g @anthropic-ai/claude-code`: or: brew install --cask claude-code
+- `claude`: then /login
+- `brew install codex`: or: npm install -g @openai/codex
+- `codex login`: choose "Sign in with ChatGPT"
+- `brew install gemini-cli`: or: npm install -g @google/gemini-cli
+- `gemini`: choose "Login with Google"
 
 Run `nexus providers` again: ready providers show a green ●.
 
@@ -103,6 +113,10 @@ Your `~/.nexus` data and configuration are kept.
 ## Uninstalling
 
 ```bash
-nexus uninstall           # asks before each step
-nexus uninstall --purge   # also deletes ~/.nexus (memory, backups, reports)
+nexus uninstall
+nexus uninstall --purge
 ```
+
+- `nexus uninstall`: asks before each step
+- `nexus uninstall --purge`: also deletes ~/.nexus (memory, backups, reports)
+
