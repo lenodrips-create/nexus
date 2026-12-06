@@ -190,6 +190,7 @@ async function runSession(a: ParsedArgs, mode: Mode, objective: string, projectD
 // ----------------------------------------------------------------- commands
 const UNSUPPORTED = [
   { name: 'ChatGPT / Claude.ai / Gemini web apps', reason: 'no official CLI; using them would need browser automation or session cookies, which Nexus does not do' },
+  { name: 'Antigravity CLI (Google)', reason: 'replaces the Gemini CLI for personal accounts, but its flags and output format have not been verified, so it is not integrated' },
   { name: 'Aider and similar API-key tools', reason: 'require pay-per-token API keys rather than a subscription login' },
   { name: 'Cursor Agent CLI', reason: 'not verified in this release, so it is not integrated' },
 ];

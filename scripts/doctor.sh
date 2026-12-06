@@ -87,7 +87,7 @@ else
     esac
   else nx_info "Codex CLI: not installed"; fi
   if command -v gemini >/dev/null 2>&1; then
-    if [ -f "$HOME/.gemini/oauth_creds.json" ]; then nx_ok "Gemini CLI — Google login cached"; else nx_warn "Gemini CLI installed; no Google login cached — run 'gemini'"; fi
+    if [ -f "$HOME/.gemini/oauth_creds.json" ]; then nx_ok "Gemini CLI — Google login cached"; else nx_warn "Gemini CLI installed; no login cached. Google retired personal-account sign-in on 18 June 2026 (Code Assist Standard/Enterprise still work)"; fi
   else nx_info "Gemini CLI: not installed"; fi
   if command -v copilot >/dev/null 2>&1; then nx_ok "GitHub Copilot CLI installed"; else nx_info "Copilot CLI: not installed"; fi
   if command -v ollama >/dev/null 2>&1; then

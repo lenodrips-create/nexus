@@ -18,6 +18,8 @@ import type { Invocation, LineParser, Provider, ProviderRequest, ProviderStatus,
  * read; credential files are checked for existence, never opened).
  * Not integration-tested here because no Google-authenticated Gemini CLI was available.
  */
+const NOTE_RETIRED = 'Google retired Gemini CLI sign-in for personal accounts on 18 June 2026; Gemini Code Assist Standard/Enterprise accounts still work';
+
 export class GeminiProvider implements Provider {
   readonly id = 'gemini' as const;
   readonly name = 'Gemini CLI';
@@ -38,7 +40,7 @@ export class GeminiProvider implements Provider {
       billing: 'subscription', usable: false, reason: '', verification: 'flags-verified', model: config.providers.gemini.model,
     };
     const bin = locate(this.binaryName);
-    if (!bin) return { ...base, reason: 'not installed — npm install -g @google/gemini-cli (or brew install gemini-cli), then run `gemini` and choose Login with Google' };
+    if (!bin) return { ...base, reason: 'not installed. Only useful with a Gemini Code Assist Standard/Enterprise account: Google retired personal-account sign-in on 18 June 2026' };
     base.installed = true;
     base.binary = bin;
     const v = await capture(runner, bin, ['--version'], { env: childEnv(config), timeoutMs: 30000 });
@@ -47,7 +49,7 @@ export class GeminiProvider implements Provider {
     const credsExist = fs.existsSync(path.join(os.homedir(), '.gemini', 'oauth_creds.json'));
     if (type === 'oauth-personal' || type === 'cloud-shell' || (!type && (credsExist || !!process.env.GOOGLE_GENAI_USE_GCA))) {
       if (!credsExist && type === 'oauth-personal' && !process.env.GOOGLE_GENAI_USE_GCA) {
-        return { ...base, auth: 'not-logged-in', reason: 'Login with Google selected but no cached login — run `gemini` once to sign in' };
+        return { ...base, auth: 'not-logged-in', reason: `Login with Google selected but no cached login. ${NOTE_RETIRED}` };
       }
       const enabled = config.providers.gemini.enabled;
       return { ...base, auth: 'subscription', usable: enabled, reason: enabled ? 'Login with Google' : 'disabled in config (providers.gemini.enabled)' };
@@ -57,7 +59,7 @@ export class GeminiProvider implements Provider {
       return { ...base, auth: type === 'vertex-ai' ? 'cloud-credentials' : 'api-key', billing: 'paid-api', usable,
         reason: usable ? `${type} auth (allowed by config)` : `${type} auth may be billed per request; run \`gemini\`, use /auth to pick Login with Google, or set providers.allowPaidApiKeys` };
     }
-    return { ...base, auth: 'not-logged-in', reason: 'no Gemini login found — run `gemini` once and choose Login with Google' };
+    return { ...base, auth: 'not-logged-in', reason: `no Gemini login found. ${NOTE_RETIRED}` };
   }
 
   invocation(req: ProviderRequest, binary: string, config: NexusConfig): Invocation {

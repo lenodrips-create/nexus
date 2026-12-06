@@ -160,7 +160,7 @@ Nexus drives the **official CLIs** of AI services. Each one authenticates with t
 |---|---|---|---|
 | Claude | `claude` (Claude Code) | `claude` → `/login` (Pro/Max) | integration-tested end-to-end |
 | OpenAI | `codex` (Codex CLI) | `codex login` → ChatGPT account | flags and JSON events verified |
-| Google | `gemini` (Gemini CLI) | `gemini` → Login with Google | flags and JSON events verified |
+| Google | `gemini` (Gemini CLI) | Gemini Code Assist Standard/Enterprise accounts only. **Google ended Gemini CLI sign-in for personal accounts on 18 June 2026**, so it does not work for most people now | flags and JSON events verified, not integration-tested |
 | GitHub | `copilot` (Copilot CLI) | `copilot` → `/login` | flags verified (optional) |
 | Local | `ollama` | none (runs on your Mac) | flags verified (optional) |
 

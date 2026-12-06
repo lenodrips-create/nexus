@@ -56,31 +56,37 @@ nexus providers
 
 ## 4. Connect at least one AI subscription
 
-Install and log in to any of these with your own account (see [PROVIDERS.md](PROVIDERS.md)):
+Install and log in to any of these with your own account (see [PROVIDERS.md](PROVIDERS.md)). Run each command on its own.
+
+**Claude (Pro / Max):**
 
 ```bash
-# Claude (Pro / Max)
-npm install -g @anthropic-ai/claude-code
-claude
-
-# ChatGPT (Plus / Pro / Team) via Codex CLI
-brew install codex
-codex login
-
-# Google account via Gemini CLI
-brew install gemini-cli
-gemini
-
-# Optional: fully local models
-brew install ollama && ollama pull llama3.2
+npm install -g --prefix ~/.npm-global @anthropic-ai/claude-code
 ```
 
-- `npm install -g @anthropic-ai/claude-code`: or: brew install --cask claude-code
-- `claude`: then /login
-- `brew install codex`: or: npm install -g @openai/codex
-- `codex login`: choose "Sign in with ChatGPT"
-- `brew install gemini-cli`: or: npm install -g @google/gemini-cli
-- `gemini`: choose "Login with Google"
+Then run `claude` and log in (`/login`). Add `~/.npm-global/bin` to your PATH if `claude` is not found.
+
+**ChatGPT (Plus / Pro / Team) via the Codex CLI:**
+
+```bash
+npm install -g --prefix ~/.npm-global @openai/codex
+```
+
+```bash
+codex login
+```
+
+Choose "Sign in with ChatGPT".
+
+**Fully local models (free, no account):**
+
+```bash
+ollama pull llama3.2
+```
+
+(Install Ollama first from https://ollama.com.)
+
+**Gemini:** Google ended Gemini CLI sign-in for personal accounts on 18 June 2026, so most people can no longer use it. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 Run `nexus providers` again: ready providers show a green ●.
 

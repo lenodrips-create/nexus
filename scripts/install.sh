@@ -129,7 +129,6 @@ if [ $FOUND_AI = 0 ]; then
   nx_warn "No supported AI CLI found. Install at least one, e.g.:"
   nx_hint "Claude Code:  npm install -g @anthropic-ai/claude-code   (then run 'claude' and log in)"
   nx_hint "Codex CLI:    npm install -g @openai/codex             (then 'codex login')"
-  nx_hint "Gemini CLI:   npm install -g @google/gemini-cli        (then run 'gemini', Login with Google)"
   nx_hint "Ollama:       brew install ollama                      (local, free)"
 fi
 

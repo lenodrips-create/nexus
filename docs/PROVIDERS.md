@@ -52,7 +52,8 @@ Nexus never retries in a loop to get around a limit. Claude Code also reports ap
 
 ## Gemini CLI (`gemini`), flags verified
 
-- **Plans:** personal Google account (free tier), Google AI Pro/Ultra, Gemini Code Assist (run `gemini` and choose *Login with Google*).
+- **Status:** Google stopped serving Gemini CLI for personal accounts, Google AI Pro and Ultra on **18 June 2026** and points those users to its Antigravity CLI ([deprecation notice](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals)). Gemini Code Assist Standard/Enterprise accounts are unaffected. Nexus has not verified the Antigravity CLI, so it is not integrated.
+- **Plans that still work:** Gemini Code Assist Standard/Enterprise (run `gemini` and sign in with that account).
 - **Detection:** `gemini --version` and the auth type selected in `~/.gemini/settings.json` (`oauth-personal` = account login; `gemini-api-key`/`vertex-ai` = paid key).
 - **Invocation** (request on stdin):
   ```

@@ -71,8 +71,8 @@ Roles can only be changed while nothing is running. Wait for the run to finish (
 **An agent shows *Stalled***
 The CLI produced no output for `timeouts.stallSeconds`. If the silence continues, it is stopped automatically (at 3× that time, at least one extra minute later). Network trouble or a CLI waiting for interactive login are the usual causes. Run the CLI by itself once (e.g. `claude`) to check.
 
-**Gemini says it needs login every time**
-Run `gemini` once interactively and complete *Login with Google*. The token is cached in `~/.gemini/`.
+**Gemini says "This client is no longer supported for Gemini Code Assist for individuals"**
+Google ended Gemini CLI sign-in for personal accounts on 18 June 2026 and points users to Antigravity. Nothing in Nexus can fix this. Use another provider (Claude Code, Codex, Copilot or Ollama), or a Gemini Code Assist Standard/Enterprise account. Nexus does not use Gemini API keys unless you set `providers.allowPaidApiKeys`, because they bill per use.
 
 ## Running
 
