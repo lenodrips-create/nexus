@@ -761,7 +761,7 @@ export function assignAgents(config: NexusConfig, providers: ProviderStatus[], i
       st = def;
     }
     const provider = getProvider(wanted)!;
-    const model = init.agentModels?.[r] ?? (init.agentProviders?.[r] ? null : (init.providerOverride && init.modelOverride) || (wanted === ac.provider || !ac.provider ? ac.model : null) || null);
+    const model = init.agentModels?.[r] ?? (init.agentProviders?.[r] ? null : (init.providerOverride && init.modelOverride) || (wanted === ac.provider || !ac.provider ? ac.model : null) || (config.providers as any)[wanted]?.model || null);
     agents.set(r, new Agent(ROLES[r], provider, st, model));
   }
   if (!agents.size) throw new NoProviderError('no agents are enabled (turn some on with `nexus roles on <role>` or --agents)');

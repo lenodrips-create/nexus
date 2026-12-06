@@ -209,7 +209,17 @@ nexus roles model reviewer opus
 - `nexus roles model <role> <model>` changes the model for one role only.
 - `nexus models add <ai> <model>` remembers a model name so it is offered next time.
 
-In the app: press **Ctrl-R**, pick a role, then **m** for the next model or **t** to type one. You can also type `/model reviewer opus`.
+In the app, type **`!`** to switch models:
+
+| Type | What it does |
+|---|---|
+| `!` | show every role's model and what it can switch to |
+| `! reviewer opus` | one role uses `opus` |
+| `! claude sonnet` | every role on Claude uses `sonnet` |
+| `! sonnet` | the whole team (on the default AI) uses `sonnet` |
+| `! reviewer default` | back to the default model |
+
+Changes are saved. You can also press **Ctrl-R**, pick a role, then **m** for the next model or **t** to type one.
 
 Nexus only lists model names the CLIs document (Claude: `opus`, `sonnet`, `fable`; Copilot: `auto`), the models actually installed in Ollama, and names you add. Codex documents no names, so type the one you want.
 
@@ -222,7 +232,7 @@ nexus usage
 ```
 
 - `--days 7` for the last week, `--all` for everything, `--here` for this folder, `--session <id>` for one run, `--json` for raw numbers.
-- In the app, type `/usage` for this session or `/usage all` for the last 30 days.
+- In the app, type **`%`** for this session, `% all` for the last 30 days, or `% 7` for the last 7 days.
 - Every report in `~/.nexus/reports/` ends with a usage table.
 
 Token counts are exactly what each CLI reports (Claude Code and Codex do). Ollama and Copilot report none, so those are estimated at about 4 characters per token and marked with `~`. Claude also reports an API-equivalent dollar value; on a subscription that is not what you pay. Only counts and timings are stored, never what was said. `nexus usage reset` deletes them.
@@ -275,7 +285,7 @@ Useful flags: `--provider/-p`, `--model/-m`, `--agent-provider role=id`, `--agen
 | PgUp / PgDn, Shift-↑/↓ | scroll the conversation |
 | ↑ / ↓ | input history |
 | Ctrl-R or `/roles` | pick which of the 25 roles are on and which AI each uses (m / t to switch models) |
-| `/model`, `/usage` | switch a role's model · show usage analysis |
+| `!` and `%` | switch models (`! reviewer opus`) · show usage analysis (`%`, `% all`) |
 | Tab / Ctrl-T | focus / toggle the task list (↑↓ select, Enter expands a task) |
 | Ctrl-C or `/cancel` | stop the current run; with nothing running, press twice to quit |
 | Esc | leave the task list / skip a question |

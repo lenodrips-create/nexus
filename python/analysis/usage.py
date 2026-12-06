@@ -104,8 +104,9 @@ def findings(totals: dict[str, Any], by_model: list[dict[str, Any]], by_provider
     if not totals["turns"]:
         return ["No AI turns recorded yet. Run something, then check again."]
     top = by_provider[0]
+    lead = "The only turn" if totals["turns"] == 1 else f"All {totals['turns']} turns"
     if len(by_provider) == 1:
-        out.append(f"All {totals['turns']} turns used {top['key']}. Give some roles a different AI "
+        out.append(f"{lead} used {top['key']}. Give some roles a different AI "
                    f"(Ctrl-R, or nexus roles set <role> <provider>) to spread the load and get independent opinions.")
     elif top["share"] >= 75:
         out.append(f"{top['key']} did {top['share']:.0f}% of the work.")

@@ -420,6 +420,36 @@ export class TUI implements Approver {
     if (this.s.diversity) this.notice('info', this.s.diversity);
   }
 
+  /** Give every role on one AI a new model (roles with their own model keep it). Saved to the config. */
+  private switchProviderModel(prov: string, model: string): void {
+    const session = this.session;
+    if (!session) return;
+    if (session.running) { this.notice('warn', 'Models can only be changed between runs.'); return; }
+    const reset = model === 'default';
+    if (!reset && !isModelName(model)) { this.notice('warn', `"${model}" is not a valid model name`); return; }
+    const cfg = this.ctx.config;
+    // the MOCK test double has no saved settings; give it an in-memory entry so tests can switch its model
+    const pc = (cfg.providers as any)[prov] ?? (prov === 'mock' ? ((cfg.providers as any).mock = { enabled: true, model: null, models: [], extraArgs: [] }) : null);
+    if (!pc) { this.notice('warn', `Unknown AI "${prov}"`); return; }
+    const before = pc.model;
+    pc.model = reset ? null : model;
+    // a session-wide --model would override this, so drop it
+    if (session.init.providerOverride === prov) session.init.modelOverride = null;
+    try {
+      for (const n of session.rebuildAgents([...session.agents.keys()])) this.notice('warn', n);
+    } catch (e: any) { pc.model = before; this.notice('warn', e.message); return; }
+    if (prov !== 'mock') {
+      try {
+        updateConfigFile(homePaths().config, (raw) => { raw.providers = raw.providers ?? {}; raw.providers[prov] = { ...(raw.providers[prov] ?? {}), model: reset ? null : model }; });
+      } catch (e: any) { this.notice('warn', `Changed for this session but not saved: ${e.message}`); }
+    }
+    this.s.diversity = session.diversityNote();
+    this.syncAgents();
+    const affected = [...session.agents.values()].filter((a) => a.provider.id === prov);
+    const own = affected.filter((a) => a.model && a.model !== pc.model);
+    this.notice('success', `${prov} now uses ${reset ? 'its default model' : model} for ${affected.length - own.length} role${affected.length - own.length === 1 ? '' : 's'}${own.length ? ` (${own.map((a) => a.role.title).join(', ')} ${own.length === 1 ? 'keeps its' : 'keep their'} own model)` : ''}`);
+  }
+
   private onModalKey(k: Key): void {
     const m = this.s.modal!;
     const cur = this.approvals[0];
@@ -498,6 +528,9 @@ export class TUI implements Approver {
   // ------------------------------------------------------------- actions
   private async submit(text: string, mode: Mode): Promise<void> {
     if (text.startsWith('/')) return this.command(text);
+    // shortcuts: "!" switches models, "%" shows the usage analysis
+    if (text.startsWith('!')) return this.command(`/model ${text.slice(1).trim()}`);
+    if (text.startsWith('%')) return this.command(`/usage ${text.slice(1).trim()}`);
     if (!this.session) return;
     if (this.session.running) {
       this.notice('warn', 'A run is in progress. Press Ctrl-C to cancel it first.');
@@ -531,7 +564,8 @@ export class TUI implements Approver {
       `  /mode <m>              switch mode (${MODES.join(', ')})`,
       '  /<mode> <text>         run once in a mode, e.g. /debate Rust or Python?',
       '  /roles                 pick which of the 25 roles are on and which AI each uses (or Ctrl-R)',
-      '  /model [role model]    show or switch the model a role uses, e.g. /model reviewer sonnet',
+      '  ! or /model            show models · ! reviewer opus (one role) · ! claude sonnet (one AI) · ! sonnet (whole team)',
+      '  % or /usage            usage analysis for this session · % all (30 days) · % 7 (last 7 days)',
       '  /usage [all|days]      usage analysis: turns, time and tokens per AI, model and role',
       '  /agents  /providers    show the team and provider status',
       '  /tasks                 toggle the task panel (Tab focuses it; Enter expands a task)',
@@ -576,14 +610,21 @@ export class TUI implements Approver {
       case 'model': case 'models': {
         const session = this.session;
         if (!session) return;
-        const [roleArg, modelArg] = rest;
+        const [roleArg, modelArg] = rest.filter(Boolean);
         const role = roleFromString(roleArg ?? '');
+        const provId = !role && roleArg && session && ([...session.agents.values()].some((a) => a.provider.id === roleArg) || this.ctx.providers.some((p) => p.id === roleArg && p.usable)) ? roleArg : null;
+        if (roleArg && !role && (provId ? modelArg : !modelArg)) {
+          // "! opus" → the whole team on the default AI;  "! claude opus" → every role on that AI
+          const prov = provId ?? session.defaultProviderId();
+          const model = provId ? modelArg : roleArg;
+          return this.switchProviderModel(prov, model);
+        }
         if (!role || !modelArg) {
           const lines = [...session.agents.values()].map((a) => {
             const known = knownModels(a.provider.id, this.ctx.config, a.status);
             return `${a.role.label.padEnd(14)} ${a.modelKey.padEnd(26)} ${known.length ? `can use: ${known.slice(0, 8).join(', ')}` : '(type any model name)'}`;
           });
-          sys(`${lines.join('\n')}\n\nSwitch: /model <role> <model>   e.g. /model reviewer sonnet   ("default" goes back)\nOr Ctrl-R, pick a role, then m (next model) or t (type one).`);
+          sys(`${lines.join('\n')}\n\nSwitch models (type ! or /model):\n  ! reviewer opus     one role\n  ! claude sonnet     every role on that AI\n  ! sonnet            every role on the default AI (${session.defaultProviderId()})\n  "default" instead of a model goes back. Or Ctrl-R, pick a role, then m (next model) or t (type one).`);
           return;
         }
         if (session.running) { this.notice('warn', 'Models can only be changed between runs.'); return; }

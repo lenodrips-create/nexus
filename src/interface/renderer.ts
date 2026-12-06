@@ -271,7 +271,7 @@ export function buildFrame(s: UIState, width: number, height: number, p: Painter
     ? (s.picker.editing != null ? 'type a model name · Enter use it · Esc cancel · Backspace delete' : '↑↓ move · Space on/off · ←/→ choose AI · m next model · t type a model · r defaults · Enter save · Esc cancel')
     : s.modal
     ? 'y approve · n decline · a always (session) · ↑↓ PgUp/PgDn scroll'
-    : s.busy ? 'Ctrl-C cancel run · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit' : 'Enter run · Ctrl-R roles · /help commands · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit';
+    : s.busy ? 'Ctrl-C cancel run · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit' : 'Enter run · ! models · % usage · Ctrl-R roles · /help · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit';
   bottom.push(truncate(p.gray(` ${keys}`), W));
 
   const convH = Math.max(1, H - lines.length - bottom.length);
