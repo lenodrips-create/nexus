@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Agent } from '../agents/agent';
 import { ROLE_ORDER, ROLES } from '../agents/roles';
-import { DEFAULT_ROLES, MODES, Mode, RoleId, updateConfigFile } from '../core/config';
+import { DEFAULT_ROLES, isModelName, MODES, Mode, RoleId, updateConfigFile } from '../core/config';
+import { knownModels } from '../providers/registry';
+import { formatUsageReport } from './usage';
+import { roleFromString } from '../agents/roles';
 import * as path from 'node:path';
 import { homePaths, VERSION } from '../core/paths';
 import { ChangeManager } from '../permissions/changes';
@@ -290,7 +293,7 @@ export class TUI implements Approver {
     const usable = this.ctx.providers.filter((p) => p.usable && p.id !== 'mock').map((p) => p.id as string);
     if (this.ctx.providers.some((p) => p.id === 'mock' && p.usable)) usable.push('mock');
     const models: Record<string, string[]> = {};
-    for (const p of this.ctx.providers) if (p.models?.length) models[p.id] = p.models.slice(0, 12);
+    for (const p of this.ctx.providers) { const list = knownModels(p.id, cfg, p).slice(0, 20); if (list.length) models[p.id] = list; }
     const rows: PickerRow[] = ROLE_ORDER.map((r) => {
       const live = session.agents.get(r);
       return {
@@ -311,6 +314,21 @@ export class TUI implements Approver {
   private onPickerKey(k: Key): void {
     const pk = this.s.picker!;
     const row = pk.rows[pk.cursor];
+    if (pk.editing != null) {
+      if (k.name === 'escape' || (k.name === 'ctrl' && k.key === 'c')) pk.editing = null;
+      else if (k.name === 'enter') {
+        const name = pk.editing.trim();
+        if (name && !isModelName(name)) { pk.note = `"${name}" is not a valid model name (letters, digits, . _ : / @ + -)`; this.schedule(); return; }
+        row.model = name || null;
+        row.enabled = true;
+        pk.editing = null;
+        pk.note = name ? `${row.title} will use ${name}` : `${row.title} will use the default model`;
+      } else if (k.name === 'backspace') pk.editing = pk.editing.slice(0, -1);
+      else if (k.name === 'char' && pk.editing.length < 100) pk.editing += k.text.replace(/\s/g, '');
+      else if (k.name === 'paste') pk.editing = (pk.editing + k.text.replace(/\s/g, '')).slice(0, 100);
+      this.schedule();
+      return;
+    }
     const ch = k.name === 'char' ? k.text.toLowerCase() : '';
     const move = (d: number) => { pk.cursor = Math.min(pk.rows.length - 1, Math.max(0, pk.cursor + d)); pk.note = ''; };
     if (k.name === 'escape' || (k.name === 'ctrl' && k.key === 'c')) { this.s.picker = null; this.prev = []; this.schedule(); return; }
@@ -333,12 +351,15 @@ export class TUI implements Approver {
       pk.note = row.provider && !pk.providers.includes(row.provider) ? `${row.provider} is not ready; this role will use the default` : '';
     } else if (ch === 'm') {
       const list = row.provider ? pk.models[row.provider] ?? [] : pk.models[pk.defaultProvider] ?? [];
-      if (!list.length) pk.note = `no model list for ${row.provider ?? pk.defaultProvider}; set one with: nexus roles set ${row.id} ${row.provider ?? pk.defaultProvider}:<model>`;
+      if (!list.length) pk.note = `no model names known for ${row.provider ?? pk.defaultProvider}; press t to type one`;
       else {
         const opts: (string | null)[] = [null, ...list];
         row.model = opts[(Math.max(0, opts.indexOf(row.model)) + 1) % opts.length];
         pk.note = '';
       }
+    } else if (ch === 't' || ch === 'e') {
+      pk.editing = row.model ?? '';
+      pk.note = '';
     } else if (ch === 'r') {
       for (const r of pk.rows) { r.enabled = DEFAULT_ROLES.includes(r.id as RoleId); r.provider = null; r.model = null; }
       pk.note = 'back to the 7 default roles';
@@ -378,6 +399,14 @@ export class TUI implements Approver {
       updateConfigFile(homePaths().config, (raw) => {
         raw.agents = raw.agents ?? {};
         for (const r of pk.rows) raw.agents[r.id] = { enabled: r.enabled, provider: r.provider, model: r.model };
+        // remember typed model names so they are offered next time
+        raw.providers = raw.providers ?? {};
+        for (const r of pk.rows) {
+          const prov = r.provider ?? pk.defaultProvider;
+          if (!r.model || prov === 'mock' || (pk.models[prov] ?? []).includes(r.model)) continue;
+          const pc = (raw.providers[prov] = raw.providers[prov] ?? {});
+          pc.models = [...new Set([...(pc.models ?? (cfg.providers as any)[prov]?.models ?? []), r.model])];
+        }
       });
     } catch (e: any) {
       this.notice('warn', `Team changed for this session but could not be saved: ${e.message}`);
@@ -502,6 +531,8 @@ export class TUI implements Approver {
       `  /mode <m>              switch mode (${MODES.join(', ')})`,
       '  /<mode> <text>         run once in a mode, e.g. /debate Rust or Python?',
       '  /roles                 pick which of the 25 roles are on and which AI each uses (or Ctrl-R)',
+      '  /model [role model]    show or switch the model a role uses, e.g. /model reviewer sonnet',
+      '  /usage [all|days]      usage analysis: turns, time and tokens per AI, model and role',
       '  /agents  /providers    show the team and provider status',
       '  /tasks                 toggle the task panel (Tab focuses it; Enter expands a task)',
       '  /history               recent sessions      /export [md|json]  export this session',
@@ -529,6 +560,53 @@ export class TUI implements Approver {
         this.notice('info', `Mode set to ${this.mode}${this.mode === 'review' ? ' (read-only)' : ''}`);
         return;
       case 'roles': case 'role': this.openPicker(); return;
+      case 'usage': case 'stats': {
+        const session = this.session;
+        const all = arg === 'all' || /^\d+$/.test(arg);
+        await session?.flush();
+        const names = Object.fromEntries(ROLE_ORDER.map((r) => [r, ROLES[r].title]));
+        const rep = await this.ctx.mind.usageReport(all ? { days: /^\d+$/.test(arg) ? Number(arg) : 30, names } : { sessionId: session?.id, names }).catch((e) => { this.notice('error', e.message); return null; });
+        if (!rep) return;
+        const W = Math.max(40, (this.out.columns || 100) - 4);
+        const scope = all ? `last ${/^\d+$/.test(arg) ? arg : 30} days` : 'this session';
+        sys(formatUsageReport(rep, W, new Painter({ ...this.p.caps, color: 0, attrs: false }), { scope, roleTitle: (id) => ROLES[id as RoleId]?.title ?? id }).join('\n')
+          + `\n\n/usage all (last 30 days) · /usage 7 (last 7 days) · nexus usage in a terminal for the full report`);
+        return;
+      }
+      case 'model': case 'models': {
+        const session = this.session;
+        if (!session) return;
+        const [roleArg, modelArg] = rest;
+        const role = roleFromString(roleArg ?? '');
+        if (!role || !modelArg) {
+          const lines = [...session.agents.values()].map((a) => {
+            const known = knownModels(a.provider.id, this.ctx.config, a.status);
+            return `${a.role.label.padEnd(14)} ${a.modelKey.padEnd(26)} ${known.length ? `can use: ${known.slice(0, 8).join(', ')}` : '(type any model name)'}`;
+          });
+          sys(`${lines.join('\n')}\n\nSwitch: /model <role> <model>   e.g. /model reviewer sonnet   ("default" goes back)\nOr Ctrl-R, pick a role, then m (next model) or t (type one).`);
+          return;
+        }
+        if (session.running) { this.notice('warn', 'Models can only be changed between runs.'); return; }
+        const reset = modelArg === 'default';
+        if (!reset && !isModelName(modelArg)) { this.notice('warn', `"${modelArg}" is not a valid model name`); return; }
+        const cfg = this.ctx.config;
+        const before = { ...cfg.agents[role] };
+        cfg.agents[role] = { ...cfg.agents[role], enabled: true, model: reset ? null : modelArg };
+        const models = { ...(session.init.agentModels ?? {}) };
+        delete models[role];
+        session.init.agentModels = models;
+        const roles = [...new Set<RoleId>([...session.agents.keys(), role])];
+        try {
+          for (const n of session.rebuildAgents(roles)) this.notice('warn', n);
+        } catch (e: any) { cfg.agents[role] = before; this.notice('warn', e.message); return; }
+        try {
+          updateConfigFile(homePaths().config, (raw) => { raw.agents = raw.agents ?? {}; raw.agents[role] = { ...(raw.agents[role] ?? {}), enabled: true, model: reset ? null : modelArg }; });
+        } catch (e: any) { this.notice('warn', `Changed for this session but not saved: ${e.message}`); }
+        this.s.diversity = session.diversityNote();
+        this.syncAgents();
+        this.notice('success', `${ROLES[role].title} now uses ${session.agents.get(role)?.modelKey ?? modelArg}`);
+        return;
+      }
       case 'agents':
         if (!this.session) return;
         sys([...this.session.agents.values()].map((a) => `${a.role.label.padEnd(12)} ${a.identity}  [${a.modelKey}]  ${a.state}${a.limitedReason ? ` (${a.limitedReason})` : ''}`).join('\n') + `\n${this.session.diversityNote()}`);

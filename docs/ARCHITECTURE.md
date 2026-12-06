@@ -78,6 +78,8 @@ If the Rust core cannot start, Nexus falls back to a Node.js runner with the sam
 | `file_refs` | files read or changed per session |
 | `preferences` | user preferences |
 | `summaries` | cached compressed history |
+| `usage` | one row per agent turn: role, provider, model, ok/limited, duration, prompt/reply size, CLI-reported tokens (no content) |
+| `limit_events` | usage-limit warnings reported by the CLIs |
 | `file_index` | per-project file index (size, mtime, symbols) for incremental updates |
 | `search_fts` | FTS5 index over messages, decisions, requirements and discoveries |
 
@@ -95,7 +97,7 @@ src/providers/            types.ts base.ts claude.ts codex.ts gemini.ts others.t
 src/agents/               roles.ts agent.ts
 src/orchestrator/         session.ts modes.ts messages.ts tasks.ts
 src/permissions/          policy.ts diff.ts changes.ts
-src/interface/            ansi.ts keys.ts renderer.ts tui.ts plain.ts
+src/interface/            ansi.ts keys.ts renderer.ts tui.ts plain.ts usage.ts
 rust/src/                 main.rs proto.rs procman.rs search.rs sysstat.rs
 python/                   service.py memory/ analysis/ context/ tests/
 tests/                    *.test.ts, fixtures/, integration/claude.real.test.ts

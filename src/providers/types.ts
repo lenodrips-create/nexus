@@ -21,6 +21,7 @@ export interface ProviderStatus {
   usable: boolean;
   reason: string;
   verification: Verification;
+  /** Models this provider is known to accept: installed models (Ollama) or the CLI's documented aliases. */
   models?: string[];
   model?: string | null;
 }
@@ -29,6 +30,8 @@ export type StreamEvent =
   | { type: 'text'; text: string }
   | { type: 'model'; model: string }
   | { type: 'usage'; status: 'ok' | 'warning' | 'limited'; message: string; resetsAt?: number; utilization?: number }
+  /** Token counts exactly as the CLI reported them (never estimated here). costUsd is the CLI's API-equivalent figure. */
+  | { type: 'tokens'; input?: number; output?: number; cached?: number; costUsd?: number }
   | { type: 'error'; message: string }
   | { type: 'final'; text?: string; isError?: boolean };
 

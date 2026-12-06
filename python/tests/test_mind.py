@@ -247,3 +247,36 @@ class TestServiceProtocol(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUsage(unittest.TestCase):
+    def test_record_report_and_clear(self):
+        from analysis import usage_report
+        s = MemoryStore(":memory:")
+        sid = s.create_session("x", "team", "/p", "obj")["id"]
+        base = dict(session_id=sid, mode="team", ok=True, limited=False, duration_ms=2000, prompt_chars=400, reply_chars=40)
+        s.record_usage(dict(base, role="developer", provider="claude", model="sonnet", input_tokens=100, output_tokens=10))
+        s.record_usage(dict(base, role="developer", provider="claude", model="sonnet", input_tokens=50, output_tokens=5, cost_usd=0.01))
+        s.record_usage(dict(base, role="writer", provider="ollama", model="llama3.2", ok=False, input_tokens=None, output_tokens=None))
+        s.record_usage(dict(base, role="writer", provider="claude", model="--bad" * 50, duration_ms=-5, input_tokens="x"))
+        rows = s.usage_rows()
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[0]["project_dir"], "/p")
+        self.assertIsNone(rows[3]["duration_ms"])
+        self.assertIsNone(rows[3]["input_tokens"])
+        self.assertLessEqual(len(rows[3]["model"]), 200)
+        rep = usage_report(rows, s.limit_rows(), 30, names={"developer": "Developer", "writer": "Technical Writer"})
+        t = rep["totals"]
+        self.assertEqual((t["turns"], t["ok"], t["failed"]), (4, 3, 1))
+        self.assertEqual(t["input_tokens"] + t["output_tokens"], 165)
+        self.assertEqual(t["tokens_known"], 2)
+        self.assertEqual(t["estimated_tokens"], 2 * (440 // 4))
+        self.assertEqual(rep["by_provider"][0]["key"], "claude")
+        self.assertEqual(rep["by_provider"][0]["share"], 75.0)
+        self.assertTrue(any("claude did 75%" in f for f in rep["findings"]))
+        self.assertTrue(any("estimated" in f for f in rep["findings"]))
+        s.record_limit("claude", "warning", "Claude usage at 90%", 0.9)
+        s.record_limit("claude", "warning", "Claude usage at 90%", 0.9)
+        self.assertEqual(len(s.limit_rows()), 1, "a repeated notice is stored once")
+        self.assertEqual(s.clear_usage(), 4)
+        self.assertEqual(usage_report(s.usage_rows())["findings"][0][:9], "No AI tur")

@@ -6,7 +6,7 @@ import * as readline from 'node:readline';
 import { ROLE_ORDER, ROLES, roleFromString } from '../agents/roles';
 import {
   ConfigError, defaultConfig, getPath, loadConfig, MODES, Mode, NexusConfig, parseJsonc, parseValue, projectConfigPath,
-  DEFAULT_ROLES, PROVIDER_IDS, ProviderId, RoleId, saveConfig, setPath, updateConfigFile, validateConfig, deepMerge,
+  DEFAULT_ROLES, isModelName, PROVIDER_IDS, ProviderId, RoleId, saveConfig, setPath, updateConfigFile, validateConfig, deepMerge,
 } from '../core/config';
 import { ensureHomeDirs, expandHome, homePaths, scriptPath, VERSION } from '../core/paths';
 import { detectCaps, formatBytes, Painter, padEnd } from '../interface/ansi';
@@ -15,6 +15,8 @@ import { TUI } from '../interface/tui';
 import { ChangeManager } from '../permissions/changes';
 import { assignAgents, NoProviderError, Session, SessionInit } from '../orchestrator/session';
 import { presentPaidKeys } from '../providers/base';
+import { knownModels, pickDefault } from '../providers/registry';
+import { formatUsageReport } from '../interface/usage';
 import { parseArgs, ParsedArgs } from './args';
 import { AppContext, createContext, runningInstances, writePidfile } from './context';
 
@@ -43,7 +45,9 @@ Management
   nexus init [dir]                create .nexus/config.json for a project
   nexus providers [--json]        detect AI CLIs, login and billing status
   nexus agents                    show the team, providers and which share a model
-  nexus roles [on|off|set|only|reset] ...   pick the roles (25 available) and the AI model for each
+  nexus roles [on|off|set|model|only|reset] ...   pick the roles (25 available) and the AI model for each
+  nexus models [set|add|remove] ...   see and switch the model each AI uses
+  nexus usage [--days N] [--session id] [--json]   how much each AI, model and role was used
   nexus status                    running sessions, system resources, memory
   nexus history [list|show|search|export|delete] ...
   nexus rollback [session]        undo the file changes a session made
@@ -117,6 +121,7 @@ function sessionInit(a: ParsedArgs, mode: Mode, projectDir: string): SessionInit
     const role = roleFromString(r ?? '');
     if (!role || !PROVIDER_IDS.includes(p as ProviderId)) fail(`--agent-provider expects role=provider or role=provider:model, got "${spec}"`);
     agentProviders[role] = p as ProviderId;
+    if (m.length && !isModelName(m.join(':'))) fail(`"${m.join(':')}" is not a valid model name`);
     if (m.length) agentModels[role] = m.join(':');
   }
   let roles: RoleId[] | undefined;
@@ -124,6 +129,7 @@ function sessionInit(a: ParsedArgs, mode: Mode, projectDir: string): SessionInit
     roles = String(a.flags.agents).split(',').map((x) => roleFromString(x) ?? fail(`unknown role "${x}"`));
     if (!roles.includes('pm') && mode !== 'solo') roles.push('pm'); // the PM coordinates every multi-agent mode
   }
+  if (a.flags.model !== undefined && !isModelName(a.flags.model)) fail(`"${a.flags.model}" is not a valid model name`);
   const soloAgent = a.flags.agent ? roleFromString(String(a.flags.agent)) ?? fail(`unknown role "${a.flags.agent}"`) : undefined;
   return {
     mode, projectDir, name: a.flags.name as string | undefined, providerOverride: prov as ProviderId | undefined,
@@ -285,6 +291,7 @@ async function cmdRoles(a: ParsedArgs): Promise<number> {
       });
       process.stdout.write(`\n${p.gray('Turn on:  nexus roles on frontend backend qa      Turn off: nexus roles off writer')}\n`);
       process.stdout.write(`${p.gray('Pick AI:  nexus roles set reviewer codex            (or codex:model-name; "default" resets)')}\n`);
+      process.stdout.write(`${p.gray('Model:    nexus roles model reviewer sonnet         (keeps the AI, switches its model)')}\n`);
       process.stdout.write(`${p.gray('Exact team: nexus roles only architect,developer,reviewer      Back to defaults: nexus roles reset')}\n`);
       return 0;
     }
@@ -311,13 +318,26 @@ async function cmdRoles(a: ParsedArgs): Promise<number> {
       save((ag) => ROLE_ORDER.forEach((r) => { entry(ag, r).enabled = final.has(r); }), `Team is now: ${[...final].join(', ')}${final.has('pm') && !roles.includes('pm') ? '  (the Project Manager was added to coordinate)' : ''}`);
       return 0;
     }
-    case 'set': case 'ai': case 'model': {
+    case 'model': {
+      const role = roleFromString(args[0] ?? '');
+      const model = args[1];
+      if (!role || !model) fail('usage: nexus roles model <role> <model|default>   e.g. nexus roles model reviewer sonnet');
+      const reset = ['default', 'auto-default', 'none'].includes(model);
+      if (!reset && !isModelName(model)) fail(`"${model}" is not a valid model name`);
+      const { config } = loadConfig(process.cwd());
+      const prov = config.agents[role].provider ?? config.defaultProvider ?? 'the default provider';
+      save((ag) => { const e = entry(ag, role); e.model = reset ? null : model; e.enabled = true; },
+        `${ROLES[role].title} now uses ${reset ? 'the default model' : `model ${model}`} on ${prov} and is on`);
+      return 0;
+    }
+    case 'set': case 'ai': {
       const role = roleFromString(args[0] ?? '');
       const spec = args[1];
       if (!role || !spec) fail('usage: nexus roles set <role> <provider>[:model]   e.g. nexus roles set reviewer codex   or   nexus roles set developer ollama:llama3.2');
       const [prov, ...m] = spec.split(':');
       const reset = ['default', 'auto', 'none'].includes(prov);
       if (!reset && !PROVIDER_IDS.includes(prov as ProviderId)) fail(`unknown provider "${prov}" (one of ${PROVIDER_IDS.filter((x) => x !== 'mock').join(', ')}, or "default")`);
+      if (m.length && !isModelName(m.join(':'))) fail(`"${m.join(':')}" is not a valid model name`);
       save((ag) => { const e = entry(ag, role); e.provider = reset ? null : prov; e.model = m.length ? m.join(':') : null; e.enabled = true; },
         `${ROLES[role].title} now uses ${reset ? 'the default provider' : prov}${m.length ? ` (model ${m.join(':')})` : ''} and is on`);
       if (!reset && prov !== 'mock') {
@@ -334,8 +354,101 @@ async function cmdRoles(a: ParsedArgs): Promise<number> {
       return 0;
     }
     default:
-      fail('usage: nexus roles [list|on|off|only|set|reset] ...   (run `nexus roles` to see all roles)');
+      fail('usage: nexus roles [list|on|off|only|set|model|reset] ...   (run `nexus roles` to see all roles)');
   }
+}
+
+async function cmdModels(a: ParsedArgs): Promise<number> {
+  const [sub = 'list', provArg, model] = a.positionals;
+  const file = a.flags.project ? projectConfigPath(resolveDir(a)) : homePaths().config;
+  const ids = PROVIDER_IDS.filter((x) => x !== 'mock' || process.env.NEXUS_ENABLE_MOCK === '1');
+  const prov = provArg as ProviderId;
+  const needProv = () => { if (!ids.includes(prov)) fail(`unknown provider "${provArg ?? ''}" (one of ${ids.filter((x) => x !== 'mock').join(', ')})`); };
+  const save = (edit: (p: any) => void, done: string) => {
+    try {
+      updateConfigFile(file, (raw) => { raw.providers = raw.providers ?? {}; raw.providers[prov] = raw.providers[prov] ?? {}; edit(raw.providers[prov]); });
+    } catch (e: any) { fail(e.message); }
+    process.stdout.write(`${done}\nSaved in ${file}\n`);
+  };
+  switch (sub) {
+    case 'list': case 'ls': case 'show': {
+      const ctx = await createContext({ projectDir: process.cwd() });
+      try {
+        const p = new Painter(ctx.caps);
+        const cfg = ctx.config;
+        const defaultId = pickDefault(ctx.providers, cfg)?.id;
+        if (a.flags.json) {
+          process.stdout.write(JSON.stringify(ctx.providers.map((s) => ({ id: s.id, usable: s.usable, model: (cfg.providers as any)[s.id]?.model ?? null, models: knownModels(s.id, cfg, s) })), null, 2) + '\n');
+          return 0;
+        }
+        process.stdout.write(`${p.bold('NEXUS MODELS')}  ${p.gray('the model each AI uses, and the ones you can switch to')}\n\n`);
+        for (const s of ctx.providers) {
+          const cur = (cfg.providers as any)[s.id]?.model ?? null;
+          const list = knownModels(s.id, cfg, s);
+          const roles = ROLE_ORDER.filter((r) => cfg.agents[r].enabled && (cfg.agents[r].provider ?? defaultId) === s.id);
+          process.stdout.write(` ${s.usable ? p.green('●') : p.gray('○')} ${padEnd(p.bold(s.name), 24)}${s.usable ? '' : p.gray(s.installed ? 'unavailable' : 'not installed')}\n`);
+          if (!s.usable) continue;
+          process.stdout.write(`     model now: ${p.bold(cur ?? `default${s.model ? ` (${s.model})` : ''}`)}\n`);
+          process.stdout.write(`     can use:   ${list.length ? list.join(', ') : p.gray('any model name the CLI accepts — add yours with: nexus models add ' + s.id + ' <model>')}\n`);
+          const per = roles.filter((r) => cfg.agents[r].model).map((r) => `${r}=${cfg.agents[r].model}`);
+          if (roles.length) process.stdout.write(`     roles:     ${roles.join(', ')}${per.length ? p.gray(`  (own model: ${per.join(', ')})`) : ''}\n`);
+        }
+        process.stdout.write(`\n${p.gray('Switch an AI\'s model:   nexus models set claude sonnet      ("default" goes back)')}\n`);
+        process.stdout.write(`${p.gray('One role only:          nexus roles model reviewer opus')}\n`);
+        process.stdout.write(`${p.gray('Remember a model name:  nexus models add codex <model-name>')}\n`);
+        process.stdout.write(`${p.gray('In the app: Ctrl-R, pick a role, press m to cycle models or t to type one')}\n`);
+        return 0;
+      } finally { await ctx.close(); }
+    }
+    case 'set': case 'use': {
+      needProv();
+      if (!model) fail('usage: nexus models set <provider> <model|default>   e.g. nexus models set claude sonnet');
+      const reset = model === 'default';
+      if (!reset && !isModelName(model)) fail(`"${model}" is not a valid model name`);
+      save((pc) => { pc.model = reset ? null : model; }, `${prov} now uses ${reset ? 'its default model' : `model ${model}`} for every role that does not set its own`);
+      return 0;
+    }
+    case 'add': {
+      needProv();
+      if (!model || !isModelName(model)) fail('usage: nexus models add <provider> <model>   e.g. nexus models add codex gpt-5');
+      save((pc) => { const cur: string[] = pc.models ?? loadConfig(process.cwd()).config.providers[prov as Exclude<ProviderId, 'mock'>]?.models ?? []; pc.models = [...new Set([...cur, model])]; },
+        `Added ${model} to the models offered for ${prov}`);
+      return 0;
+    }
+    case 'remove': case 'rm': {
+      needProv();
+      if (!model) fail('usage: nexus models remove <provider> <model>');
+      save((pc) => { const cur: string[] = pc.models ?? loadConfig(process.cwd()).config.providers[prov as Exclude<ProviderId, 'mock'>]?.models ?? []; pc.models = cur.filter((x) => x !== model); },
+        `Removed ${model} from the models offered for ${prov}`);
+      return 0;
+    }
+    default:
+      fail('usage: nexus models [list|set|add|remove] ...');
+  }
+}
+
+async function cmdUsage(a: ParsedArgs): Promise<number> {
+  const ctx = await createContext({ projectDir: process.cwd(), detect: false });
+  try {
+    if (a.positionals[0] === 'reset' || a.positionals[0] === 'clear') {
+      if (!a.flags.yes && !(await confirm('Delete all recorded usage? Sessions and memory are kept.'))) { process.stdout.write('Nothing deleted.\n'); return 1; }
+      const r = await ctx.mind.clearUsage();
+      process.stdout.write(`Deleted ${r.deleted} usage records.\n`);
+      return 0;
+    }
+    const days = a.flags.days !== undefined ? Number(a.flags.days) : a.flags.all ? undefined : 30;
+    if (days !== undefined && !(days > 0)) fail('--days must be a positive number');
+    const sessionId = typeof a.flags.session === 'string' ? a.flags.session : undefined;
+    const names = Object.fromEntries(ROLE_ORDER.map((r) => [r, ROLES[r].title]));
+    const rep = await ctx.mind.usageReport({ days: sessionId ? undefined : days, sessionId, projectDir: a.flags.here ? process.cwd() : undefined, names });
+    if (a.flags.json) { process.stdout.write(JSON.stringify(rep, null, 2) + '\n'); return 0; }
+    const p = new Painter(ctx.caps);
+    const W = Math.min(process.stdout.columns || 100, 140);
+    const scope = sessionId ? `session ${sessionId}` : `${days ? `last ${days} days` : 'all time'}${a.flags.here ? ' · this folder' : ''}`;
+    process.stdout.write(formatUsageReport(rep, W, p, { scope, roleTitle: (id) => ROLES[id as RoleId]?.title ?? id }).join('\n') + '\n');
+    if (!sessionId) process.stdout.write(`\n${p.gray('Options: --days 7 · --all · --here (this folder) · --session <id> · --json · nexus usage reset')}\n`);
+    return 0;
+  } finally { await ctx.close(); }
 }
 
 async function cmdStatus(a: ParsedArgs): Promise<number> {
@@ -571,6 +684,8 @@ async function main(argv: string[]): Promise<number> {
     case 'providers': return cmdProviders(a);
     case 'agents': return cmdAgents(a);
     case 'roles': return cmdRoles(a);
+    case 'models': case 'model': return cmdModels(a);
+    case 'usage': case 'stats': return cmdUsage(a);
     case 'status': return cmdStatus(a);
     case 'history': return cmdHistory(a);
     case 'config': return cmdConfig(a);

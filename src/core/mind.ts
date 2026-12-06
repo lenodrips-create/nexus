@@ -39,6 +39,45 @@ export interface SessionRecord {
   file_refs?: any[];
 }
 
+export interface UsageRow {
+  session_id: string;
+  mode: string;
+  role: string;
+  provider: string;
+  model: string;
+  ok: boolean;
+  limited: boolean;
+  duration_ms: number;
+  prompt_chars: number;
+  reply_chars: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cached_tokens: number | null;
+  cost_usd: number | null;
+}
+
+export interface UsageGroup {
+  key: string;
+  turns: number; ok: number; failed: number; limited: number;
+  duration_ms: number; prompt_chars: number; reply_chars: number;
+  input_tokens: number; output_tokens: number; cached_tokens: number; tokens: number;
+  tokens_known: number; estimated_tokens: number; cost_usd: number; cost_known: number;
+  share: number; success_rate: number; avg_seconds: number;
+}
+
+export interface UsageReport {
+  days: number | null;
+  since: number | null;
+  totals: UsageGroup;
+  by_model: UsageGroup[];
+  by_provider: UsageGroup[];
+  by_role: UsageGroup[];
+  by_day: UsageGroup[];
+  by_session: UsageGroup[];
+  limits: { provider: string; status: string; message: string; utilization: number | null; resets_at: number | null; created_at: number }[];
+  findings: string[];
+}
+
 /** Typed client for the Python intelligence service (python/service.py). */
 export class Mind {
   private client: JsonlClient;
@@ -82,6 +121,14 @@ export class Mind {
   addRequirement(sessionId: string, text: string, source = 'user') { return this.call('requirement.add', { session_id: sessionId, text, source }); }
   addDiscovery(sessionId: string, kind: string, content: string, file?: string) { return this.call('discovery.add', { session_id: sessionId, kind, content, file }); }
   addFileRef(sessionId: string, path: string, action: string, note = '') { return this.call('file_ref.add', { session_id: sessionId, path, action, note }); }
+  recordUsage(row: UsageRow) { return this.call('usage.record', { row }); }
+  recordLimit(provider: string, status: string, message: string, utilization?: number, resetsAt?: number) {
+    return this.call('usage.limit', { provider, status, message, utilization, resets_at: resetsAt });
+  }
+  usageReport(opts: { days?: number; sessionId?: string; projectDir?: string; names?: Record<string, string> } = {}) {
+    return this.call<UsageReport>('usage.report', { days: opts.days, session_id: opts.sessionId, project_dir: opts.projectDir, names: opts.names });
+  }
+  clearUsage() { return this.call<{ deleted: number }>('usage.clear'); }
   search(query: string, limit = 20) { return this.call<any[]>('memory.search', { query, limit }); }
   stats() { return this.call('memory.stats'); }
   preferences() { return this.call<Record<string, unknown>>('preference.list'); }

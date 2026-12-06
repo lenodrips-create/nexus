@@ -5,14 +5,14 @@ import { randomUUID } from 'node:crypto';
 import { Agent, AgentState } from '../agents/agent';
 import { ROLE_ORDER, ROLES } from '../agents/roles';
 import type { Mode, NexusConfig, ProviderId, RoleId } from '../core/config';
-import type { Mind, ParsedResponse } from '../core/mind';
+import type { Mind, ParsedResponse, UsageRow } from '../core/mind';
 import { homePaths, scriptPath } from '../core/paths';
 import type { ProcessRunner } from '../core/runner';
 import { ChangeManager } from '../permissions/changes';
 import { unifiedDiff } from '../permissions/diff';
 import { PermissionPolicy, Risk } from '../permissions/policy';
 import { childEnv } from '../providers/base';
-import { getProvider, pickDefault } from '../providers/registry';
+import { getProvider, pickDefault, ProviderRunResult } from '../providers/registry';
 import type { ProviderStatus } from '../providers/types';
 import { AgentMessage, MessageBus, MessageType, TurnLimitError } from './messages';
 import { mapLimit, TaskBoard, Task } from './tasks';
@@ -193,6 +193,39 @@ export class Session extends EventEmitter {
     });
     return s;
   }
+
+  /** Log one agent turn for `nexus usage`: sizes, timing and the CLI's own token counts — never content. */
+  private recordUsage(agent: Agent, promptChars: number, res: ProviderRunResult | null, durationMs = 0): void {
+    if (this.cancelled && !res) return;
+    const row: UsageRow = {
+      session_id: this.id, mode: this.mode, role: agent.id, provider: agent.provider.id,
+      model: res?.model ?? agent.model ?? agent.status.model ?? 'default',
+      ok: !!res?.ok, limited: !!res?.limited, duration_ms: res?.durationMs ?? durationMs,
+      prompt_chars: promptChars, reply_chars: res?.text.length ?? 0,
+      input_tokens: res?.tokens?.input ?? null, output_tokens: res?.tokens?.output ?? null,
+      cached_tokens: res?.tokens?.cached ?? null, cost_usd: res?.tokens?.costUsd ?? null,
+    };
+    this.turnUsage.push(row);
+    this.persist(() => this.mind.recordUsage(row));
+  }
+
+  /** Markdown table rows: one per provider:model used in this session. */
+  usageSummary(): string[] {
+    const by = new Map<string, { turns: number; failed: number; ms: number; tokens: number | null }>();
+    for (const r of this.turnUsage) {
+      const k = `${r.provider}:${r.model}`;
+      const e = by.get(k) ?? { turns: 0, failed: 0, ms: 0, tokens: null };
+      e.turns++;
+      if (!r.ok) e.failed++;
+      e.ms += r.duration_ms;
+      if (r.input_tokens !== null || r.output_tokens !== null) e.tokens = (e.tokens ?? 0) + (r.input_tokens ?? 0) + (r.output_tokens ?? 0);
+      by.set(k, e);
+    }
+    return [...by].map(([k, e]) => `| ${k} | ${e.turns} | ${e.failed} | ${Math.round(e.ms / 1000)}s | ${e.tokens === null ? '-' : e.tokens.toLocaleString('en-US')} |`);
+  }
+
+  /** Every turn recorded in this session (for the interface's /usage). */
+  readonly turnUsage: UsageRow[] = [];
 
   private persist(fn: () => Promise<unknown>): void {
     this.persistChain = this.persistChain.then(fn).catch((e) => this.notice('warn', `memory: ${e.message}`));
@@ -399,14 +432,18 @@ export class Session extends EventEmitter {
       onText: (t: string) => this.emit('delta', { streamId, agent: agent.id, text: t }),
       onUsage: (ev: any) => {
         this.emit('usage', { agent: agent.id, provider: agent.provider.id, ...ev });
+        if (ev.status !== 'ok') this.persist(() => this.mind.recordLimit(agent.provider.id, ev.status, ev.message, ev.utilization, ev.resetsAt));
         if (ev.status !== 'ok') this.notice(ev.status === 'limited' ? 'error' : 'warn', `${agent.status.name}: ${ev.message}${ev.resetsAt ? ` (resets ${new Date(ev.resetsAt * 1000).toLocaleString()})` : ''}`);
       },
       onState: (_s: AgentState) => this.emit('agent', agent),
     };
     let res;
+    const t0 = Date.now();
     try {
       res = await agent.ask(prompt, this.projectDir, this.runner, this.config, this.signal, cb, opts.activity);
+      this.recordUsage(agent, prompt.length, res);
     } catch (e: any) {
+      this.recordUsage(agent, prompt.length, null, Date.now() - t0);
       this.emit('stream-end', { streamId, agent: agent.id, ok: false, summary: e.message });
       for (const m of inbox) this.bus.setStatus(m.id, 'sent');
       return fail(e.message, agent.id);
@@ -671,6 +708,8 @@ export class Session extends EventEmitter {
       for (const c of this.commandLog) lines.push(`- \`${c.command}\` → ${c.ran ? (c.ok ? 'passed' : `failed (${c.reason})`) : `not run (${c.reason})`}`);
       lines.push('');
     }
+    const usage = this.usageSummary();
+    if (usage.length) lines.push('## Usage (this session)', '', '| AI model | Turns | Failed | AI time | Tokens |', '|---|---|---|---|---|', ...usage, '', 'Token counts are what each CLI reported; "-" means it reports none. Full analysis: `nexus usage --session ' + this.id + '`.', '');
     if (notes.length) lines.push('## Notes', '', ...notes.map((n) => `- ${n}`), '');
     lines.push('## Final response', '', final || '(no final response)', '');
     const report = lines.join('\n');
@@ -699,7 +738,7 @@ export class Session extends EventEmitter {
 }
 
 /** Decide which provider/model each enabled role uses. Pure: no session is created. */
-export function assignAgents(config: NexusConfig, providers: ProviderStatus[], init: Pick<SessionInit, 'providerOverride' | 'modelOverride' | 'agentProviders' | 'agentModels' | 'roles'>): { agents: Map<RoleId, Agent>; notices: string[] } {
+export function assignAgents(config: NexusConfig, providers: ProviderStatus[], init: Pick<SessionInit, 'providerOverride' | 'modelOverride' | 'agentProviders' | 'agentModels' | 'roles' | 'soloAgent'>): { agents: Map<RoleId, Agent>; notices: string[] } {
   const agents = new Map<RoleId, Agent>();
   const notices: string[] = [];
   const def = init.providerOverride ? providers.find((p) => p.id === init.providerOverride) : pickDefault(providers, config);
@@ -713,7 +752,7 @@ export function assignAgents(config: NexusConfig, providers: ProviderStatus[], i
   // otherwise the config decides.
   for (const r of ROLE_ORDER) {
     const ac = config.agents[r];
-    if (init.roles ? !init.roles.includes(r) : !ac.enabled) continue;
+    if (init.roles ? !init.roles.includes(r) : !ac.enabled && r !== init.soloAgent) continue; // --agent names a role to use even if it is off
     let wanted: ProviderId = init.agentProviders?.[r] ?? (init.providerOverride ? def.id : ac.provider ?? def.id);
     let st = providers.find((p) => p.id === wanted);
     if (!st || !st.usable) {

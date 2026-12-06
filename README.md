@@ -188,6 +188,45 @@ nexus roles only pm,frontend,backend,tester
 
 Full guide: [docs/ROLES.md](docs/ROLES.md).
 
+### Switch models
+
+Each AI can run different models, and each role can have its own:
+
+```bash
+nexus models
+```
+
+```bash
+nexus models set claude sonnet
+```
+
+```bash
+nexus roles model reviewer opus
+```
+
+- `nexus models` shows every AI, the model it uses now, and the models you can switch to.
+- `nexus models set <ai> <model>` changes the model for every role on that AI. `default` goes back.
+- `nexus roles model <role> <model>` changes the model for one role only.
+- `nexus models add <ai> <model>` remembers a model name so it is offered next time.
+
+In the app: press **Ctrl-R**, pick a role, then **m** for the next model or **t** to type one. You can also type `/model reviewer opus`.
+
+Nexus only lists model names the CLIs document (Claude: `opus`, `sonnet`, `fable`; Copilot: `auto`), the models actually installed in Ollama, and names you add. Codex documents no names, so type the one you want.
+
+### Usage analysis
+
+See how much each AI, model and role was used: turns, time, success rate, tokens and limit notices.
+
+```bash
+nexus usage
+```
+
+- `--days 7` for the last week, `--all` for everything, `--here` for this folder, `--session <id>` for one run, `--json` for raw numbers.
+- In the app, type `/usage` for this session or `/usage all` for the last 30 days.
+- Every report in `~/.nexus/reports/` ends with a usage table.
+
+Token counts are exactly what each CLI reports (Claude Code and Codex do). Ollama and Copilot report none, so those are estimated at about 4 characters per token and marked with `~`. Claude also reports an API-equivalent dollar value; on a subscription that is not what you pay. Only counts and timings are stored, never what was said. `nexus usage reset` deletes them.
+
 Agents may all share one provider, or you can mix them:
 
 ```bash
@@ -219,7 +258,9 @@ nexus init [dir]           project config               nexus resume <session> [
 nexus start [dir]          interactive session          nexus rollback [session]
 nexus providers [--json]   provider/login/billing       nexus config [show|get|set|edit|validate|reset]
 nexus agents               team + model diversity       nexus doctor
-nexus roles [on|off|set|only|reset]  pick the 25 roles and their AI
+nexus roles [on|off|set|model|only|reset]  pick the 25 roles and their AI
+nexus models [set|add|remove]   switch the model each AI uses
+nexus usage [--days N]     usage analysis by AI, model and role
 nexus status               running sessions, resources  nexus stop [--all]
 nexus help | --version                                  nexus uninstall
 ```
@@ -233,7 +274,8 @@ Useful flags: `--provider/-p`, `--model/-m`, `--agent-provider role=id`, `--agen
 | Enter | run the objective / command |
 | PgUp / PgDn, Shift-↑/↓ | scroll the conversation |
 | ↑ / ↓ | input history |
-| Ctrl-R or `/roles` | pick which of the 25 roles are on and which AI each uses |
+| Ctrl-R or `/roles` | pick which of the 25 roles are on and which AI each uses (m / t to switch models) |
+| `/model`, `/usage` | switch a role's model · show usage analysis |
 | Tab / Ctrl-T | focus / toggle the task list (↑↓ select, Enter expands a task) |
 | Ctrl-C or `/cancel` | stop the current run; with nothing running, press twice to quit |
 | Esc | leave the task list / skip a question |
@@ -318,6 +360,7 @@ nexus uninstall --purge
 | ↑ ↓ | move through the 25 roles |
 | Space | turn the selected role on or off |
 | ← → | choose which AI the role uses |
+| m / t | next model / type a model name |
 | Enter | save and go back |
 | Esc | close without changing anything |
 

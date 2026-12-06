@@ -16,7 +16,11 @@ const scenario = process.env.MOCK_SCENARIO || 'default';
 let input = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (d) => (input += d));
-process.stdin.on('end', main);
+// Fake token counts (clearly fake: derived from character counts) so usage reporting can be tested.
+process.stdin.on('end', () => main().then(() => {
+  if (process.env.MOCK_TOKENS !== '0') process.stdout.write(`@@TOKENS ${Math.ceil(input.length / 4)} ${Math.ceil(written / 4)}\n`);
+}));
+let written = 0;
 
 function block(obj) {
   return '\n```nexus\n' + JSON.stringify(obj, null, 1) + '\n```\n';
@@ -25,6 +29,7 @@ function block(obj) {
 async function emit(text, delay = 2) {
   for (const line of text.split('\n')) {
     process.stdout.write(line + '\n');
+    written += line.length + 1;
     if (delay) await new Promise((r) => setTimeout(r, delay));
   }
 }

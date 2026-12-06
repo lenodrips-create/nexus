@@ -83,7 +83,13 @@ export class CodexProvider implements Provider {
         const lim = detectLimit(msg);
         return lim ? [lim, { type: 'error', message: msg }] : [{ type: 'error', message: msg }];
       }
-      if (ev.type === 'turn.completed') return [{ type: 'final' }];
+      if (ev.type === 'turn.completed') {
+        const u = ev.usage;
+        const n = (v: unknown) => (typeof v === 'number' && v >= 0 ? v : undefined);
+        return u && typeof u === 'object'
+          ? [{ type: 'tokens', input: n(u.input_tokens), cached: n(u.cached_input_tokens), output: n(u.output_tokens) }, { type: 'final' }]
+          : [{ type: 'final' }];
+      }
       return [];
     };
   }

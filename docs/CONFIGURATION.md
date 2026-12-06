@@ -40,7 +40,7 @@ nexus config reset
 |---|---|---|
 | `enabled` | `true` for the first seven roles, `false` for the rest | include this agent |
 | `provider` | `null` | provider for this agent (`null` = default provider) |
-| `model` | `null` | model passed to that provider's CLI (`null` = the CLI's default) |
+| `model` | `null` | model passed to that provider's CLI (`null` = the provider's model, then the CLI's default) |
 
 Example (Claude for most work, ChatGPT reviewing, Gemini on security):
 
@@ -59,6 +59,7 @@ Example (Claude for most work, ChatGPT reviewing, Gemini on security):
 |---|---|---|
 | `enabled` | `true` | detect and use this CLI |
 | `model` | `null` | default model for this provider |
+| `models` | `[]` | extra model names offered when switching models (`nexus models add`) |
 | `extraArgs` | `[]` | extra CLI arguments. Flags that would disable safety controls (e.g. `--dangerously-skip-permissions`, `--yolo`, `--full-auto`) are rejected |
 | `providers.allowPaidApiKeys` | `false` | when `false`, API-key environment variables are removed from AI CLI processes and CLIs logged in only with an API key are shown as unavailable. Set `true` only if you deliberately want pay-per-token billing |
 
@@ -124,3 +125,7 @@ Never configurable: `sudo`, `su`, `doas`, `pkexec` and disk-wiping commands are 
 | `NEXUS_ALLOW_ROOT=1` | let the installer run as root (disposable containers/CI only) |
 
 You can also put `NEXUS_HOME`, `NEXUS_NODE`, `NEXUS_PYTHON`, `NEXUS_CORE_BIN`, `NO_COLOR`, `EDITOR` or `PATH` in `~/.nexus/env` (one `KEY=value` per line). `PATH` is *prepended* to your existing PATH. Only those keys are read, and the file is never executed as a script.
+
+### Model names
+
+A model name is passed to the CLI as a single argument, so it must start with a letter or digit and contain only letters, digits and `. _ : / @ + -` (at most 100 characters). Anything else, such as a name that looks like a flag, is rejected when the config is loaded.

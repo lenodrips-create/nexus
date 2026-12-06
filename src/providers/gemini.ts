@@ -98,7 +98,11 @@ export class GeminiProvider implements Provider {
             const lim = detectLimit(msg);
             return [...(lim ? [lim] : []), { type: 'error', message: msg }, { type: 'final', isError: true }];
           }
-          return [{ type: 'final' }];
+          const st = ev.stats;
+          const n = (v: unknown) => (typeof v === 'number' && v >= 0 ? v : undefined);
+          return st && typeof st === 'object' && (n(st.input_tokens) !== undefined || n(st.output_tokens) !== undefined)
+            ? [{ type: 'tokens', input: n(st.input_tokens), output: n(st.output_tokens), cached: n(st.cached) }, { type: 'final' }]
+            : [{ type: 'final' }];
         }
         default:
           return [];

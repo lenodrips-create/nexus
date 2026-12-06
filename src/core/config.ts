@@ -29,8 +29,14 @@ export interface AgentConfig {
 export interface ProviderConfig {
   enabled: boolean;
   model: string | null;
+  /** Extra model names you use with this provider, offered when switching models. */
+  models: string[];
   extraArgs: string[];
 }
+
+/** Model names are passed to the CLIs as one argument; they may not look like flags or contain spaces. */
+export const MODEL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/@+-]{0,99}$/;
+export const isModelName = (m: unknown): m is string => typeof m === 'string' && MODEL_NAME_RE.test(m);
 
 export interface NexusConfig {
   version: number;
@@ -62,7 +68,7 @@ export interface NexusConfig {
 const agent = (enabled = true, provider: ProviderId | null = null): AgentConfig => ({ enabled, provider, model: null });
 const defaultAgents = (): Record<RoleId, AgentConfig> =>
   Object.fromEntries(ROLE_IDS.map((r) => [r, agent(DEFAULT_ROLES.includes(r))])) as Record<RoleId, AgentConfig>;
-const prov = (enabled = true, model: string | null = null): ProviderConfig => ({ enabled, model, extraArgs: [] });
+const prov = (enabled = true, model: string | null = null): ProviderConfig => ({ enabled, model, models: [], extraArgs: [] });
 
 export function defaultConfig(): NexusConfig {
   return {
@@ -152,7 +158,7 @@ export function validateConfig(c: any): string[] {
       if (!isObj(a)) { errs.push(`agents.${k} must be an object`); continue; }
       if (typeof a.enabled !== 'boolean') errs.push(`agents.${k}.enabled must be true or false`);
       if (a.provider !== null && !PROVIDER_IDS.includes(a.provider)) errs.push(`agents.${k}.provider must be a provider id or null`);
-      if (a.model !== null && typeof a.model !== 'string') errs.push(`agents.${k}.model must be a string or null`);
+      if (a.model !== null && !isModelName(a.model)) errs.push(`agents.${k}.model must be a model name (letters, digits, . _ : / @ + -) or null`);
     }
   }
   if (!isObj(c.providers)) errs.push('providers must be an object');
@@ -162,7 +168,8 @@ export function validateConfig(c: any): string[] {
       const p = c.providers[id];
       if (!isObj(p)) { errs.push(`providers.${id} must be an object`); continue; }
       if (typeof p.enabled !== 'boolean') errs.push(`providers.${id}.enabled must be true or false`);
-      if (p.model !== null && typeof p.model !== 'string') errs.push(`providers.${id}.model must be a string or null`);
+      if (p.model !== null && !isModelName(p.model)) errs.push(`providers.${id}.model must be a model name (letters, digits, . _ : / @ + -) or null`);
+      if (!Array.isArray(p.models) || p.models.some((m: unknown) => !isModelName(m))) errs.push(`providers.${id}.models must be an array of model names`);
       if (!Array.isArray(p.extraArgs) || p.extraArgs.some((a: unknown) => typeof a !== 'string')) errs.push(`providers.${id}.extraArgs must be an array of strings`);
       else {
         const banned = p.extraArgs.filter((a: string) => /dangerously|skip-permissions|bypass|yolo|allow-all|full-access/i.test(a));

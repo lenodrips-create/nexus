@@ -13,7 +13,8 @@ Run `nexus`, then press **Ctrl-R** (or type `/roles`). The header always shows h
 | ↑ ↓ | move through the 25 roles |
 | Space | turn the role on or off |
 | ← → | change which AI the role uses (`default`, then each connected provider) |
-| m | cycle the model for that provider, when Nexus knows a list of models |
+| m | next model for that AI (the ones Nexus knows: see `nexus models`) |
+| t | type any model name for that role (Enter to use it, Esc to cancel) |
 | a / n / r | all roles on / all off / back to the default seven |
 | Enter | apply the choices and go back |
 | Esc | close without changing anything |
@@ -29,6 +30,7 @@ nexus roles off tester
 nexus roles set frontend codex
 nexus roles set database ollama:llama3
 nexus roles set frontend default
+nexus roles model reviewer opus
 nexus roles only frontend,backend,tester
 nexus roles reset
 ```
@@ -37,6 +39,7 @@ nexus roles reset
 - `on` and `off` accept ids, titles or nicknames (`qa`, `db`, `ux`, `a11y`, `i18n` and so on).
 - `set <role> <provider>[:model]` gives a role its own AI and also turns the role on. `default` goes back to the default provider.
 - `only` turns on exactly the roles you list. The Project Manager is added when you list more than one, because it coordinates the others.
+- `model <role> <model>` keeps the role's AI and switches only its model. `default` goes back.
 - `reset` goes back to the original seven roles with the default AI.
 - At least one role always stays on.
 - `--project` writes to the project's `.nexus/config.json` instead of `~/.nexus/config.json`.

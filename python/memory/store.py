@@ -56,6 +56,17 @@ CREATE TABLE IF NOT EXISTS summaries (
   session_id TEXT NOT NULL, upto_seq INTEGER NOT NULL, text TEXT,
   PRIMARY KEY (session_id, upto_seq)
 );
+CREATE TABLE IF NOT EXISTS usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, project_dir TEXT, mode TEXT,
+  role TEXT, provider TEXT, model TEXT, ok INTEGER, limited INTEGER, duration_ms INTEGER,
+  prompt_chars INTEGER, reply_chars INTEGER, input_tokens INTEGER, output_tokens INTEGER,
+  cached_tokens INTEGER, cost_usd REAL, created_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_time ON usage(created_at);
+CREATE TABLE IF NOT EXISTS limit_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT, status TEXT, message TEXT,
+  utilization REAL, resets_at REAL, created_at REAL
+);
 CREATE TABLE IF NOT EXISTS file_index (
   root TEXT NOT NULL, path TEXT NOT NULL, size INTEGER, mtime REAL, sha1 TEXT,
   lang TEXT, lines INTEGER, symbols TEXT, PRIMARY KEY (root, path)
@@ -404,6 +415,65 @@ class MemoryStore:
 
     def index_delete(self, root: str, paths: Iterable[str]) -> None:
         self.conn.executemany("DELETE FROM file_index WHERE root=? AND path=?", [(root, p) for p in paths])
+
+    # ------------------------------------------------------------------- usage
+    _USAGE_FIELDS = ("session_id", "project_dir", "mode", "role", "provider", "model", "ok", "limited",
+                     "duration_ms", "prompt_chars", "reply_chars", "input_tokens", "output_tokens",
+                     "cached_tokens", "cost_usd")
+
+    def record_usage(self, row: dict[str, Any]) -> int:
+        """One agent turn: who ran, on which provider/model, how long, how big. No content is stored."""
+        vals = []
+        for f in self._USAGE_FIELDS:
+            v = row.get(f)
+            if f in ("ok", "limited"):
+                v = 1 if v else 0
+            elif f in ("duration_ms", "prompt_chars", "reply_chars", "input_tokens", "output_tokens", "cached_tokens"):
+                v = int(v) if isinstance(v, (int, float)) and v >= 0 else None
+            elif f == "cost_usd":
+                v = float(v) if isinstance(v, (int, float)) and v >= 0 else None
+            elif v is not None:
+                v = str(v)[:200]
+            vals.append(v)
+        if not row.get("project_dir") and row.get("session_id"):
+            vals[1] = self._project_of(row["session_id"])
+        cur = self.conn.execute(
+            f"INSERT INTO usage({', '.join(self._USAGE_FIELDS)}, created_at) VALUES ({', '.join('?' * len(vals))}, ?)",
+            (*vals, row.get("created_at") or _now()))
+        return int(cur.lastrowid)
+
+    def record_limit(self, provider: str, status: str, message: str, utilization: float | None = None,
+                     resets_at: float | None = None) -> None:
+        last = self.conn.execute("SELECT status, message, created_at FROM limit_events WHERE provider=? "
+                                 "ORDER BY id DESC LIMIT 1", (provider,)).fetchone()
+        # the CLIs repeat the same notice on every turn; keep one row per change (or per 10 minutes)
+        if last and last["status"] == status and last["message"] == message and _now() - last["created_at"] < 600:
+            return
+        self.conn.execute("INSERT INTO limit_events(provider, status, message, utilization, resets_at, created_at) "
+                          "VALUES (?, ?, ?, ?, ?, ?)", (provider, status, str(message)[:300], utilization, resets_at, _now()))
+
+    def usage_rows(self, since: float = 0, session_id: str | None = None,
+                   project_dir: str | None = None) -> list[dict[str, Any]]:
+        q, args = "SELECT * FROM usage WHERE created_at >= ?", [since]
+        if session_id:
+            s = self._match_session(session_id)
+            q += " AND session_id = ?"
+            args.append(s["id"] if s else session_id)
+        if project_dir:
+            q += " AND project_dir = ?"
+            args.append(project_dir)
+        return self._rows(self.conn.execute(q + " ORDER BY created_at", args))
+
+    def limit_rows(self, since: float = 0) -> list[dict[str, Any]]:
+        return self._rows(self.conn.execute(
+            "SELECT * FROM limit_events WHERE created_at >= ? ORDER BY id DESC LIMIT 50", (since,)))
+
+    def clear_usage(self) -> int:
+        n = self.conn.execute("SELECT COUNT(*) FROM usage").fetchone()[0]
+        with self.conn:
+            self.conn.execute("DELETE FROM usage")
+            self.conn.execute("DELETE FROM limit_events")
+        return int(n)
 
     def stats(self) -> dict[str, Any]:
         c = lambda t: self.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]  # noqa: E731

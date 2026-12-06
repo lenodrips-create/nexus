@@ -57,7 +57,7 @@ export class Painter {
       rule: u ? '━' : '-', thin: u ? '─' : '-', bullet: u ? '●' : '*', hollow: u ? '○' : 'o', ok: u ? '✓' : '+',
       fail: u ? '✗' : 'x', arrow: u ? '→' : '->', more: u ? '▸' : '>', less: u ? '▾' : 'v', ell: u ? '…' : '...',
       warn: u ? '!' : '!', spinner: u ? ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] : ['|', '/', '-', '\\'],
-      vbar: u ? '│' : '|',
+      vbar: u ? '│' : '|', full: u ? '█' : '#', light: u ? '░' : '.',
     };
   }
 }

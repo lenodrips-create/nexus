@@ -55,6 +55,8 @@ export interface UIPicker {
   models: Record<string, string[]>; // known models per provider
   defaultProvider: string;
   note: string;
+  /** While typing a model name for the selected role: the text so far; otherwise null. */
+  editing?: string | null;
 }
 
 export interface UIState {
@@ -266,7 +268,7 @@ export function buildFrame(s: UIState, width: number, height: number, p: Painter
   }
   bottom.push(` ${promptStr}${shown}`);
   const keys = s.picker
-    ? '↑↓ move · Space on/off · ←/→ choose AI · m model · r defaults · Enter save · Esc cancel'
+    ? (s.picker.editing != null ? 'type a model name · Enter use it · Esc cancel · Backspace delete' : '↑↓ move · Space on/off · ←/→ choose AI · m next model · t type a model · r defaults · Enter save · Esc cancel')
     : s.modal
     ? 'y approve · n decline · a always (session) · ↑↓ PgUp/PgDn scroll'
     : s.busy ? 'Ctrl-C cancel run · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit' : 'Enter run · Ctrl-R roles · /help commands · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit';
@@ -304,11 +306,13 @@ function pickerLines(pk: UIPicker, W: number, H: number, p: Painter): string[] {
     truncate(p.gray(' Each role is one agent. Give each its own AI, or leave it on the default.'), W),
     p.gray(g.thin.repeat(W)),
   ];
-  const ai = (r: PickerRow) => `${r.provider ?? `default (${pk.defaultProvider})`}${r.model ? `:${r.model}` : ''}`;
+  const ai = (r: PickerRow) => (r.provider ? `${r.provider}${r.model ? `:${r.model}` : ''}` : r.model ? `${pk.defaultProvider}:${r.model}` : `default (${pk.defaultProvider})`);
   const kinds = new Set(on.map((r) => `${r.provider ?? pk.defaultProvider}:${r.model ?? ''}`));
   const foot = [
     p.gray(g.thin.repeat(W)),
-    truncate(` ${on.length ? `${kinds.size} different AI setting${kinds.size === 1 ? '' : 's'} among the roles that are on${kinds.size === 1 ? ' — they all share one underlying model' : ''}` : p.red('Turn on at least one role')}${pk.note ? `  ${g.vbar}  ${pk.note}` : ''}`, W),
+    pk.editing != null
+      ? truncate(` ${p.bold(`Model for ${pk.rows[pk.cursor].title}:`)} ${pk.editing}${p.inverse(' ')}  ${p.gray(`(${pk.rows[pk.cursor].provider ?? pk.defaultProvider}; leave empty for its default)`)}`, W)
+      : truncate(` ${on.length ? `${kinds.size} different AI setting${kinds.size === 1 ? '' : 's'} among the roles that are on${kinds.size === 1 ? ' — they all share one underlying model' : ''}` : p.red('Turn on at least one role')}${pk.note ? `  ${g.vbar}  ${pk.note}` : ''}`, W),
   ];
   const avail = Math.max(1, H - head.length - foot.length);
   const start = Math.min(Math.max(0, pk.cursor - Math.floor(avail / 2)), Math.max(0, pk.rows.length - avail));

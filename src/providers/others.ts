@@ -132,6 +132,10 @@ export class MockProvider implements Provider {
     const plain = plainTextParser();
     return (line, stream): StreamEvent[] => {
       if (stream === 'stdout' && line.startsWith('@@LIMIT ')) return [{ type: 'usage', status: 'limited', message: line.slice(8) }];
+      if (stream === 'stdout' && line.startsWith('@@TOKENS ')) {
+        const [i, o] = line.slice(9).split(' ').map(Number);
+        return [{ type: 'tokens', input: i, output: o }];
+      }
       if (stream === 'stderr') {
         const lim = detectLimit(line);
         return lim ? [lim] : [{ type: 'error', message: line }];

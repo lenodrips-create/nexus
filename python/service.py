@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from analysis import analyze_files, compare_proposals, find_duplicates, parse_response, tally_votes  # noqa: E402
+from analysis import usage_report, analyze_files, compare_proposals, find_duplicates, parse_response, tally_votes  # noqa: E402
 from context import compress_messages, project_overview, query_index, summarize_text, update_index  # noqa: E402
 from memory import MemoryStore, redact  # noqa: E402
 
@@ -58,6 +58,12 @@ class Service:
             "preference.delete": lambda p: {"deleted": s.delete_preference(p["key"])},
             "memory.search": lambda p: s.search(p["query"], p.get("limit", 20)),
             "memory.stats": lambda p: s.stats(),
+            # usage
+            "usage.record": lambda p: {"id": s.record_usage(p.get("row") or {})},
+            "usage.limit": lambda p: s.record_limit(p["provider"], p.get("status", "ok"), p.get("message", ""),
+                                                    p.get("utilization"), p.get("resets_at")) or {"ok": True},
+            "usage.report": self._usage_report,
+            "usage.clear": lambda p: {"deleted": s.clear_usage()},
             # context
             "context.build": self._context_build,
             "context.compress": lambda p: compress_messages(p.get("messages", []), p.get("budget_chars", 24000),
@@ -77,6 +83,13 @@ class Service:
             "index.query": lambda p: query_index(s, p["root"], p.get("query", ""), p.get("limit", 12)),
             "index.overview": lambda p: project_overview(s, p["root"], p.get("max_tree", 120)),
         }
+
+    def _usage_report(self, p: dict[str, Any]) -> dict[str, Any]:
+        import time as _t
+        days = p.get("days")
+        since = _t.time() - float(days) * 86400 if days else 0
+        rows = self.store.usage_rows(since, p.get("session_id"), p.get("project_dir"))
+        return usage_report(rows, self.store.limit_rows(since), float(days) if days else None, names=p.get("names"))
 
     def _all_paths(self, root: str) -> list[str]:
         from context.indexer import walk

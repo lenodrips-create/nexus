@@ -122,6 +122,17 @@ export class ClaudeProvider implements Provider {
             if (lim) out.push(lim);
             out.push({ type: 'error', message: msg || 'Claude returned an error' });
           }
+          const u = ev.usage;
+          if (u && typeof u === 'object') {
+            const n = (v: unknown) => (typeof v === 'number' && v >= 0 ? v : 0);
+            out.push({
+              type: 'tokens',
+              input: n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens),
+              cached: n(u.cache_read_input_tokens),
+              output: n(u.output_tokens),
+              costUsd: typeof ev.total_cost_usd === 'number' ? ev.total_cost_usd : undefined,
+            });
+          }
           out.push({ type: 'final', text: typeof ev.result === 'string' ? ev.result : undefined, isError });
           return out;
         }
