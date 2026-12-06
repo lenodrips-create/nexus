@@ -69,7 +69,7 @@ Run each command on its own, one at a time, in Terminal. Copy only the command, 
 **1. Download Nexus into your home folder:**
 
 ```bash
-git clone https://github.com/lenodrips-create/conclave.git ~/nexus-ai
+git clone https://github.com/lenodrips-create/nexus.git ~/nexus-ai
 ```
 
 **2. Go into that folder.** Every install command must be run from here, otherwise you get "no such file or directory":

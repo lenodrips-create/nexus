@@ -5,7 +5,7 @@ These steps cover macOS 12 Monterey and newer on Apple Silicon (M1–M4) and Int
 ## 1. Get the code
 
 ```bash
-git clone https://github.com/lenodrips-create/conclave.git ~/nexus-ai
+git clone https://github.com/lenodrips-create/nexus.git ~/nexus-ai
 cd ~/nexus-ai
 ```
 
