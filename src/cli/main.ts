@@ -6,7 +6,7 @@ import * as readline from 'node:readline';
 import { ROLE_ORDER, ROLES, roleFromString } from '../agents/roles';
 import {
   ConfigError, defaultConfig, getPath, loadConfig, MODES, Mode, NexusConfig, parseJsonc, parseValue, projectConfigPath,
-  PROVIDER_IDS, ProviderId, RoleId, saveConfig, setPath, validateConfig, deepMerge,
+  DEFAULT_ROLES, PROVIDER_IDS, ProviderId, RoleId, saveConfig, setPath, updateConfigFile, validateConfig, deepMerge,
 } from '../core/config';
 import { ensureHomeDirs, expandHome, homePaths, scriptPath, VERSION } from '../core/paths';
 import { detectCaps, formatBytes, Painter, padEnd } from '../interface/ansi';
@@ -43,6 +43,7 @@ Management
   nexus init [dir]                create .nexus/config.json for a project
   nexus providers [--json]        detect AI CLIs, login and billing status
   nexus agents                    show the team, providers and which share a model
+  nexus roles [on|off|set|only|reset] ...   pick the roles (25 available) and the AI model for each
   nexus status                    running sessions, system resources, memory
   nexus history [list|show|search|export|delete] ...
   nexus rollback [session]        undo the file changes a session made
@@ -55,8 +56,8 @@ Management
 Options
   -p, --provider <id>             use one provider for every agent (${PROVIDER_IDS.filter((p) => p !== 'mock').join(', ')})
   -m, --model <name>              model for --provider (passed to the provider CLI)
-  --agent-provider role=id        per-agent provider, repeatable (e.g. --agent-provider reviewer=codex)
-  --agents a,b,c                  only enable these roles (${ROLE_ORDER.join(', ')})
+  --agent-provider role=id[:model]  per-agent provider and model, repeatable (e.g. --agent-provider reviewer=codex:gpt-5)
+  --agents a,b,c                  use exactly these roles (run: nexus roles, to see all ${ROLE_ORDER.length})
   --agent <role>                  agent for solo mode
   -C, --dir <path>                project directory (default: current directory)
   --read-only                     never modify files or run commands
@@ -109,11 +110,14 @@ function sessionInit(a: ParsedArgs, mode: Mode, projectDir: string): SessionInit
   const prov = a.flags.provider as string | undefined;
   if (prov && !PROVIDER_IDS.includes(prov as ProviderId)) fail(`unknown provider "${prov}" (one of ${PROVIDER_IDS.join(', ')})`);
   const agentProviders: Partial<Record<RoleId, ProviderId>> = {};
+  const agentModels: Partial<Record<RoleId, string>> = {};
   for (const spec of a.multi['agent-provider'] ?? []) {
-    const [r, p] = spec.split('=');
+    const [r, rest = ''] = spec.split('=');
+    const [p, ...m] = rest.split(':');
     const role = roleFromString(r ?? '');
-    if (!role || !PROVIDER_IDS.includes(p as ProviderId)) fail(`--agent-provider expects role=provider, got "${spec}"`);
+    if (!role || !PROVIDER_IDS.includes(p as ProviderId)) fail(`--agent-provider expects role=provider or role=provider:model, got "${spec}"`);
     agentProviders[role] = p as ProviderId;
+    if (m.length) agentModels[role] = m.join(':');
   }
   let roles: RoleId[] | undefined;
   if (a.flags.agents) {
@@ -123,7 +127,7 @@ function sessionInit(a: ParsedArgs, mode: Mode, projectDir: string): SessionInit
   const soloAgent = a.flags.agent ? roleFromString(String(a.flags.agent)) ?? fail(`unknown role "${a.flags.agent}"`) : undefined;
   return {
     mode, projectDir, name: a.flags.name as string | undefined, providerOverride: prov as ProviderId | undefined,
-    modelOverride: (a.flags.model as string) ?? null, agentProviders, roles, readOnly: !!a.flags['read-only'] || mode === 'review', soloAgent,
+    modelOverride: (a.flags.model as string) ?? null, agentProviders, agentModels, roles, readOnly: !!a.flags['read-only'] || mode === 'review', soloAgent,
   };
 }
 
@@ -229,7 +233,8 @@ async function cmdAgents(a: ParsedArgs): Promise<number> {
     for (const ag of agents.values()) {
       process.stdout.write(` ${p.bold(p.fg(ag.role.color, ag.role.basic, padEnd(ag.role.label, 13)))}${padEnd(ag.status.name, 22)}${padEnd(ag.modelKey, 26)}${p.gray(ag.role.brief)}\n`);
     }
-    for (const r of ROLE_ORDER) if (!agents.has(r)) process.stdout.write(` ${p.gray(padEnd(ROLES[r].label, 13) + 'disabled')}\n`);
+    const off = ROLE_ORDER.filter((r) => !agents.has(r));
+    if (off.length) process.stdout.write(p.gray(` ${off.length} more roles are off: ${off.map((r) => r).join(', ')}\n Turn them on with: nexus roles on <role>\n`));
     const groups = new Map<string, string[]>();
     for (const ag of agents.values()) groups.set(ag.modelKey, [...(groups.get(ag.modelKey) ?? []), ag.role.title]);
     process.stdout.write('\n');
@@ -246,6 +251,89 @@ async function cmdAgents(a: ParsedArgs): Promise<number> {
     throw e;
   } finally {
     await ctx.close();
+  }
+}
+
+/** `nexus roles`: pick which of the 25 roles are on and which AI each one uses. */
+async function cmdRoles(a: ParsedArgs): Promise<number> {
+  const [sub = 'list', ...args] = a.positionals;
+  const file = a.flags.project ? projectConfigPath(resolveDir(a)) : homePaths().config;
+  const parseRoles = (xs: string[]): RoleId[] =>
+    xs.flatMap((x) => x.split(',')).filter(Boolean).map((x) => roleFromString(x) ?? fail(`unknown role "${x}". Run \`nexus roles\` to see all ${ROLE_ORDER.length}.`));
+  const save = (edit: (agents: any) => void, done: string) => {
+    try {
+      updateConfigFile(file, (raw) => { raw.agents = raw.agents ?? {}; edit(raw.agents); });
+    } catch (e: any) { fail(e.message); }
+    process.stdout.write(`${done}\nSaved in ${file}\n`);
+  };
+  const entry = (agents: any, r: RoleId) => (agents[r] = { ...(loadConfig(process.cwd()).config.agents[r]), ...(agents[r] ?? {}) });
+
+  switch (sub) {
+    case 'list': case 'ls': case 'show': {
+      const { config } = loadConfig(process.cwd());
+      const p = new Painter(detectCaps(process.env, !!process.stdout.isTTY, config.theme));
+      const on = ROLE_ORDER.filter((r) => config.agents[r].enabled);
+      process.stdout.write(`${p.bold('NEXUS ROLES')}  ${p.gray(`${on.length} of ${ROLE_ORDER.length} on · each role is one agent with its own AI model`)}\n\n`);
+      process.stdout.write(p.gray(`  ${padEnd('#', 4)}${padEnd('ROLE', 15)}${padEnd('JOB', 26)}${padEnd('', 5)}${padEnd('AI', 16)}WHAT IT DOES\n`));
+      ROLE_ORDER.forEach((r, i) => {
+        const c = config.agents[r];
+        const mark = c.enabled ? p.green('●') : p.gray('○');
+        const ai = c.provider ? `${c.provider}${c.model ? `:${c.model}` : ''}` : c.model ? `default:${c.model}` : 'default';
+        const line = ` ${mark} ${padEnd(String(i + 1), 3)}${padEnd(p.bold(p.fg(ROLES[r].color, ROLES[r].basic, r)), 15)}${padEnd(ROLES[r].title, 26)}${padEnd(c.enabled ? p.green('ON') : p.gray('off'), 5)}${padEnd(c.enabled ? ai : p.gray(ai), 16)}${p.gray(ROLES[r].brief.replace(/^You /, '').slice(0, 60))}`;
+        process.stdout.write(line + '\n');
+      });
+      process.stdout.write(`\n${p.gray('Turn on:  nexus roles on frontend backend qa      Turn off: nexus roles off writer')}\n`);
+      process.stdout.write(`${p.gray('Pick AI:  nexus roles set reviewer codex            (or codex:model-name; "default" resets)')}\n`);
+      process.stdout.write(`${p.gray('Exact team: nexus roles only architect,developer,reviewer      Back to defaults: nexus roles reset')}\n`);
+      return 0;
+    }
+    case 'on': case 'enable': case 'add': {
+      const roles = parseRoles(args);
+      if (!roles.length) fail('usage: nexus roles on <role> [role...]');
+      save((ag) => roles.forEach((r) => { entry(ag, r).enabled = true; }), `Turned on: ${roles.join(', ')}`);
+      return 0;
+    }
+    case 'off': case 'disable': case 'remove': {
+      const roles = parseRoles(args);
+      if (!roles.length) fail('usage: nexus roles off <role> [role...]');
+      const { config } = loadConfig(process.cwd());
+      const left = ROLE_ORDER.filter((r) => config.agents[r].enabled && !roles.includes(r));
+      if (!left.length) fail('at least one role must stay on');
+      save((ag) => roles.forEach((r) => { entry(ag, r).enabled = false; }), `Turned off: ${roles.join(', ')}`);
+      return 0;
+    }
+    case 'only': case 'team': {
+      const roles = parseRoles(args);
+      if (!roles.length) fail('usage: nexus roles only <role,role,...>   e.g. nexus roles only pm,frontend,backend,tester');
+      const final = new Set<RoleId>(roles);
+      if (final.size > 1 && !final.has('pm')) final.add('pm');
+      save((ag) => ROLE_ORDER.forEach((r) => { entry(ag, r).enabled = final.has(r); }), `Team is now: ${[...final].join(', ')}${final.has('pm') && !roles.includes('pm') ? '  (the Project Manager was added to coordinate)' : ''}`);
+      return 0;
+    }
+    case 'set': case 'ai': case 'model': {
+      const role = roleFromString(args[0] ?? '');
+      const spec = args[1];
+      if (!role || !spec) fail('usage: nexus roles set <role> <provider>[:model]   e.g. nexus roles set reviewer codex   or   nexus roles set developer ollama:llama3.2');
+      const [prov, ...m] = spec.split(':');
+      const reset = ['default', 'auto', 'none'].includes(prov);
+      if (!reset && !PROVIDER_IDS.includes(prov as ProviderId)) fail(`unknown provider "${prov}" (one of ${PROVIDER_IDS.filter((x) => x !== 'mock').join(', ')}, or "default")`);
+      save((ag) => { const e = entry(ag, role); e.provider = reset ? null : prov; e.model = m.length ? m.join(':') : null; e.enabled = true; },
+        `${ROLES[role].title} now uses ${reset ? 'the default provider' : prov}${m.length ? ` (model ${m.join(':')})` : ''} and is on`);
+      if (!reset && prov !== 'mock') {
+        const ctx = await createContext({ projectDir: process.cwd(), onlyProviders: [prov as ProviderId] });
+        try {
+          const st = ctx.providers.find((x) => x.id === prov);
+          if (st && !st.usable) process.stdout.write(`! ${st.name} is not ready yet: ${st.reason}\n  Until it is, this role falls back to the default provider.\n`);
+        } finally { await ctx.close(); }
+      }
+      return 0;
+    }
+    case 'reset': {
+      save((ag) => ROLE_ORDER.forEach((r) => { ag[r] = { enabled: DEFAULT_ROLES.includes(r), provider: null, model: null }; }), `Roles reset: ${DEFAULT_ROLES.join(', ')} are on`);
+      return 0;
+    }
+    default:
+      fail('usage: nexus roles [list|on|off|only|set|reset] ...   (run `nexus roles` to see all roles)');
   }
 }
 
@@ -481,6 +569,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'providers': return cmdProviders(a);
     case 'agents': return cmdAgents(a);
+    case 'roles': return cmdRoles(a);
     case 'status': return cmdStatus(a);
     case 'history': return cmdHistory(a);
     case 'config': return cmdConfig(a);

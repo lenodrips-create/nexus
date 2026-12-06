@@ -46,6 +46,9 @@ This is a warning only. Nexus removes it from AI processes. Remove it from your 
 **An agent shows *Limited***
 Your subscription hit its usage limit. Nexus shows the reset time if the CLI reports it, and moves the work to another available agent. Wait for the reset, or add another provider so other agents can continue.
 
+**A role I turned on does not appear, or Ctrl-R says it is busy**
+Roles can only be changed while nothing is running. Wait for the run to finish (or `/cancel`), then press Ctrl-R again. `nexus roles` shows what is saved. A role whose AI is not ready uses the default AI instead, and Nexus says so.
+
 **An agent shows *Stalled***
 The CLI produced no output for `timeouts.stallSeconds`. If the silence continues, it is stopped automatically (at 3× that time, at least one extra minute later). Network trouble or a CLI waiting for interactive login are the usual causes. Run the CLI by itself once (e.g. `claude`) to check.
 

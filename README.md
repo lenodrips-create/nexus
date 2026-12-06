@@ -87,6 +87,21 @@ What Nexus refuses to do:
 - **No API keys required, no passwords stored, no browser cookies, no private endpoints, no browser automation, no rate-limit circumvention.** Web apps without an official CLI (ChatGPT web, Claude.ai web) are listed as *not supported*, with the reason.
 - **Usage limits are surfaced, not dodged.** When a CLI reports a limit, the agent is marked *Limited*, you see the reset time, and its tasks move to another available agent.
 
+## Roles: give each AI a job
+
+Nexus has **25 roles** (Architect, Developer, Reviewer, Debugger, Security Analyst, Researcher, Project Manager, Frontend, Backend, Database, DevOps, QA Tester, Technical Writer, UX Designer, Performance, Accessibility, API Designer, Mobile, Data Analyst, ML Engineer, Refactoring, Release Manager, Product Owner, Compliance, Localization). Each role is one agent with its own AI. The first seven are on by default.
+
+In the full-screen interface, press **Ctrl-R** to pick the roles. Space turns a role on or off, ←/→ chooses which AI it uses, Enter saves. From the command line:
+
+```bash
+nexus roles
+nexus roles on frontend tester database
+nexus roles set frontend codex
+nexus roles only pm,frontend,backend,tester
+```
+
+Full guide: [docs/ROLES.md](docs/ROLES.md).
+
 Agents may all share one provider, or you can mix them:
 
 ```bash
@@ -118,11 +133,12 @@ nexus init [dir]           project config               nexus resume <session> [
 nexus start [dir]          interactive session          nexus rollback [session]
 nexus providers [--json]   provider/login/billing       nexus config [show|get|set|edit|validate|reset]
 nexus agents               team + model diversity       nexus doctor
+nexus roles [on|off|set|only|reset]  pick the 25 roles and their AI
 nexus status               running sessions, resources  nexus stop [--all]
 nexus help | --version                                  nexus uninstall
 ```
 
-Useful flags: `--provider/-p`, `--model/-m`, `--agent-provider role=id`, `--agents a,b`, `--read-only`, `--auto-edit`, `--plain`, `--max-turns`, `--concurrency`, `--timeout`, `-C <dir>`, `--no-color`.
+Useful flags: `--provider/-p`, `--model/-m`, `--agent-provider role=id`, `--agents a,b` (use exactly these roles), `--read-only`, `--auto-edit`, `--plain`, `--max-turns`, `--concurrency`, `--timeout`, `-C <dir>`, `--no-color`.
 
 ## Keyboard (interactive interface)
 
@@ -131,6 +147,7 @@ Useful flags: `--provider/-p`, `--model/-m`, `--agent-provider role=id`, `--agen
 | Enter | run the objective / command |
 | PgUp / PgDn, Shift-↑/↓ | scroll the conversation |
 | ↑ / ↓ | input history |
+| Ctrl-R or `/roles` | pick which of the 25 roles are on and which AI each uses |
 | Tab / Ctrl-T | focus / toggle the task list (↑↓ select, Enter expands a task) |
 | Ctrl-C or `/cancel` | stop the current run; with nothing running, press twice to quit |
 | Esc | leave the task list / skip a question |

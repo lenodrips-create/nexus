@@ -11,7 +11,16 @@ export interface ModeResult {
   notes: string[];
 }
 
-const ASSIGNABLE: RoleId[] = ['architect', 'developer', 'reviewer', 'debugger', 'security', 'researcher'];
+/** Roles the PM may hand work to: every agent on the team except the PM itself. */
+export function assignable(s: Session): RoleId[] {
+  const ids = [...s.agents.keys()].filter((r) => r !== 'pm');
+  return ids.length ? ids : [...s.agents.keys()];
+}
+
+/** One line per teammate (id, job, and which AI model it runs on) for the PM's planning prompt. */
+export function rosterText(s: Session): string {
+  return assignable(s).map((r) => `- ${r}: ${ROLES[r].title}. ${ROLES[r].brief}`).join('\n');
+}
 
 function finalText(t: TurnResult | null, fallback: string): string {
   if (!t || !t.ok) return fallback;
@@ -144,7 +153,7 @@ async function team(s: Session, objective: string): Promise<ModeResult> {
   const notes: string[] = [];
   s.setPhase('Planning');
   const plan = await s.turn('pm', {
-    task: `Plan how the team will achieve the objective. Break it into 2-6 concrete tasks in "tasks", each assigned to the best role (${ASSIGNABLE.join(', ')}), with depends_on where order matters. Independent tasks will run in parallel. Do not do the work yourself.`,
+    task: `Plan how the team will achieve the objective. Break it into 2-6 concrete tasks in "tasks", each assigned to the best role from the team below, with depends_on where order matters. Independent tasks will run in parallel. Do not do the work yourself. Only use roles listed here.\n\nTeam:\n${rosterText(s)}`,
     taskId: 'plan', title: 'Planning the work', type: 'proposal', includeFiles: true, applyChanges: false,
   });
   if (s.cancelled) return { status: 'cancelled', final: 'Cancelled during planning.', notes };
@@ -388,7 +397,7 @@ async function parallel(s: Session, objective: string): Promise<ModeResult> {
   const notes: string[] = [];
   s.setPhase('Splitting work');
   const plan = await s.turn('pm', {
-    task: `Split the objective into 2-6 INDEPENDENT tasks that can run at the same time (no depends_on). Assign each to the best role (${ASSIGNABLE.join(', ')}).`,
+    task: `Split the objective into 2-6 INDEPENDENT tasks that can run at the same time (no depends_on). Assign each to the best role from the team below. Only use roles listed here.\n\nTeam:\n${rosterText(s)}`,
     taskId: 'split', title: 'Splitting into parallel tasks', type: 'delegate', includeFiles: true, applyChanges: false,
   });
   if (plan.parsed) {

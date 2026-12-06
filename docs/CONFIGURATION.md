@@ -30,11 +30,11 @@ nexus config reset                         # back to defaults (asks first)
 
 ### Agents: `agents.<role>`
 
-Roles: `architect`, `developer`, `reviewer`, `debugger`, `security`, `researcher`, `pm`.
+25 roles (see [ROLES.md](ROLES.md)): `architect`, `developer`, `reviewer`, `debugger`, `security`, `researcher`, `pm`, `frontend`, `backend`, `database`, `devops`, `tester`, `writer`, `designer`, `performance`, `accessibility`, `api`, `mobile`, `data`, `ml`, `refactorer`, `release`, `product`, `compliance`, `localization`. Only the first seven are enabled by default. `nexus roles` or Ctrl-R in the interface edits these settings for you.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | include this agent |
+| `enabled` | `true` for the first seven roles, `false` for the rest | include this agent |
 | `provider` | `null` | provider for this agent (`null` = default provider) |
 | `model` | `null` | model passed to that provider's CLI (`null` = the CLI's default) |
 

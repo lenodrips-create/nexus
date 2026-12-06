@@ -24,6 +24,8 @@ export class Agent {
   limitedReason: string | null = null;
   lastModel: string | null = null;
   turns = 0;
+  /** Ids of every agent in the session, so the prompt names real teammates. */
+  team: string[] = [];
 
   constructor(
     readonly role: RoleDef,
@@ -61,7 +63,7 @@ export class Agent {
     this.setState('working', activity ?? this.role.verb, cb);
     try {
       const res = await runProvider(this.provider, this.status, runner, config, {
-        systemPrompt: systemPrompt(this.role, this.identity), prompt, cwd, model: this.model,
+        systemPrompt: systemPrompt(this.role, this.identity, this.team.length ? this.team : undefined), prompt, cwd, model: this.model,
       }, {
         timeoutMs: config.timeouts.agentTurnSeconds * 1000,
         stallMs: config.timeouts.stallSeconds * 1000,

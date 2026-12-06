@@ -10,7 +10,7 @@
 │ cli/        argument parsing, commands, exit codes                          │
 │ interface/  full-screen TUI (alt screen, raw keys, diff rendering) · plain  │
 │ orchestrator/ Session · modes · MessageBus · TaskBoard (DAG scheduler)      │
-│ agents/     roles + system prompts · Agent state machine                    │
+│ agents/     25 roles + system prompts · Agent state machine                    │
 │ providers/  claude · codex · gemini · copilot · ollama adapters + registry  │
 │ permissions/ path jail · command policy · diffs · backups/rollback         │
 └──────────────┬─────────────────────────────────────────────┬────────────────┘

@@ -107,6 +107,8 @@ export interface SessionInit {
   providerOverride?: ProviderId;
   modelOverride?: string | null;
   agentProviders?: Partial<Record<RoleId, ProviderId>>;
+  /** Model per role, used together with agentProviders (e.g. reviewer=codex:gpt-5). */
+  agentModels?: Partial<Record<RoleId, string>>;
   roles?: RoleId[];
   readOnly?: boolean;
   soloAgent?: RoleId;
@@ -114,6 +116,7 @@ export interface SessionInit {
 
 export class NoProviderError extends Error {}
 
+/** Preferred stand-ins when a role's own agent is unavailable; any other available agent is used after these. */
 const FALLBACK_ORDER: RoleId[] = ['developer', 'architect', 'pm', 'reviewer', 'researcher', 'debugger', 'security'];
 
 export class Session extends EventEmitter {
@@ -211,7 +214,36 @@ export class Session extends EventEmitter {
   private buildAgents(): void {
     const r = assignAgents(this.deps.config, this.deps.providers, this.init);
     for (const [k, v] of r.agents) this.agents.set(k, v);
+    this.refreshTeam();
     this.deferredNotices.push(...r.notices);
+  }
+
+  private refreshTeam(): void {
+    const ids = [...this.agents.keys()];
+    for (const a of this.agents.values()) a.team = ids;
+  }
+
+  /**
+   * Replace the active team (used by the role picker). The configuration must
+   * already hold the new enabled/provider/model values. Agents whose provider
+   * and model did not change are kept, so their usage-limit state survives.
+   */
+  rebuildAgents(roles: RoleId[]): string[] {
+    if (this.running) throw new Error('roles can only be changed while no run is in progress');
+    const init = { ...this.init, roles, agentProviders: {}, agentModels: {}, providerOverride: undefined, modelOverride: null };
+    const { agents, notices } = assignAgents(this.deps.config, this.deps.providers, init);
+    Object.assign(this.init, { roles, agentProviders: {}, agentModels: {}, providerOverride: undefined, modelOverride: null });
+    const next = new Map<RoleId, Agent>();
+    for (const [id, a] of agents) {
+      const old = this.agents.get(id);
+      next.set(id, old && old.modelKey === a.modelKey ? old : a);
+    }
+    this.agents.clear();
+    for (const [id, a] of next) this.agents.set(id, a);
+    this.refreshTeam();
+    this.emit('roster');
+    this.emit('agent');
+    return notices;
   }
 
   deferredNotices: string[] = [];
@@ -237,7 +269,8 @@ export class Session extends EventEmitter {
   resolveAgent(id: RoleId): Agent | null {
     const a = this.agents.get(id);
     if (a?.available) return a;
-    for (const r of [...FALLBACK_ORDER]) {
+    const others = [...FALLBACK_ORDER, ...this.agents.keys()];
+    for (const r of others) {
       const b = this.agents.get(r);
       if (b?.available) {
         this.notice('warn', `${ROLES[id].title} is unavailable${a?.limitedReason ? ` (${a.limitedReason})` : ''}; ${b.role.title} takes over its task`);
@@ -245,6 +278,11 @@ export class Session extends EventEmitter {
       }
     }
     return null;
+  }
+
+  /** The provider used by roles that do not name one. */
+  defaultProviderId(): string {
+    return (this.init.providerOverride ? this.deps.providers.find((p) => p.id === this.init.providerOverride) : pickDefault(this.deps.providers, this.config))?.id ?? 'none';
   }
 
   availableAgents(): Agent[] {
@@ -661,7 +699,7 @@ export class Session extends EventEmitter {
 }
 
 /** Decide which provider/model each enabled role uses. Pure: no session is created. */
-export function assignAgents(config: NexusConfig, providers: ProviderStatus[], init: Pick<SessionInit, 'providerOverride' | 'modelOverride' | 'agentProviders' | 'roles'>): { agents: Map<RoleId, Agent>; notices: string[] } {
+export function assignAgents(config: NexusConfig, providers: ProviderStatus[], init: Pick<SessionInit, 'providerOverride' | 'modelOverride' | 'agentProviders' | 'agentModels' | 'roles'>): { agents: Map<RoleId, Agent>; notices: string[] } {
   const agents = new Map<RoleId, Agent>();
   const notices: string[] = [];
   const def = init.providerOverride ? providers.find((p) => p.id === init.providerOverride) : pickDefault(providers, config);
@@ -671,10 +709,11 @@ export function assignAgents(config: NexusConfig, providers: ProviderStatus[], i
   if (!def) {
     throw new NoProviderError('no usable AI provider found. Install and log in to Claude Code, Codex CLI, Gemini CLI or Copilot CLI, or run Ollama locally. Run `nexus providers` for details.');
   }
-  const roles = init.roles ?? ROLE_ORDER;
+  // Roles named explicitly (--agents, the role picker) are on even if the config has them off;
+  // otherwise the config decides.
   for (const r of ROLE_ORDER) {
     const ac = config.agents[r];
-    if (!ac.enabled || !roles.includes(r)) continue;
+    if (init.roles ? !init.roles.includes(r) : !ac.enabled) continue;
     let wanted: ProviderId = init.agentProviders?.[r] ?? (init.providerOverride ? def.id : ac.provider ?? def.id);
     let st = providers.find((p) => p.id === wanted);
     if (!st || !st.usable) {
@@ -683,9 +722,11 @@ export function assignAgents(config: NexusConfig, providers: ProviderStatus[], i
       st = def;
     }
     const provider = getProvider(wanted)!;
-    const model = init.agentProviders?.[r] ? null : (init.providerOverride && init.modelOverride) || (wanted === ac.provider || !ac.provider ? ac.model : null) || null;
+    const model = init.agentModels?.[r] ?? (init.agentProviders?.[r] ? null : (init.providerOverride && init.modelOverride) || (wanted === ac.provider || !ac.provider ? ac.model : null) || null);
     agents.set(r, new Agent(ROLES[r], provider, st, model));
   }
-  if (!agents.size) throw new NoProviderError('no agents are enabled (check agents.<role>.enabled and --agents)');
+  if (!agents.size) throw new NoProviderError('no agents are enabled (turn some on with `nexus roles on <role>` or --agents)');
+  const team = [...agents.keys()];
+  for (const a of agents.values()) a.team = team;
   return { agents, notices };
 }

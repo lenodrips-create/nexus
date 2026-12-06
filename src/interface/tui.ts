@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Agent } from '../agents/agent';
-import { ROLES } from '../agents/roles';
-import { MODES, Mode } from '../core/config';
+import { ROLE_ORDER, ROLES } from '../agents/roles';
+import { DEFAULT_ROLES, MODES, Mode, RoleId, updateConfigFile } from '../core/config';
 import * as path from 'node:path';
 import { homePaths, VERSION } from '../core/paths';
 import { ChangeManager } from '../permissions/changes';
@@ -9,7 +9,7 @@ import type { AgentMessage } from '../orchestrator/messages';
 import type { ApprovalAnswer, ApprovalRequest, Approver, Notice, RunOutcome, Session } from '../orchestrator/session';
 import { Painter, term } from './ansi';
 import { parseKeys, editLine, Key } from './keys';
-import { buildFrame, initialState, UIAgent, UIEntry, UIState } from './renderer';
+import { buildFrame, initialState, PickerRow, UIAgent, UIEntry, UIPicker, UIState } from './renderer';
 import type { AppContext } from '../cli/context';
 
 interface PendingApproval {
@@ -119,6 +119,8 @@ export class TUI implements Approver {
       id: a.id, label: a.role.label, color: [a.role.color, a.role.basic], state: a.state, activity: a.state === 'idle' ? 'Idle' : a.activity, modelKey: a.modelKey,
     }));
     this.s.turns = `${this.session.bus.turnCount}/${this.session.bus.maxTurns}`;
+    this.s.rolesOn = this.session.agents.size;
+    this.s.rolesTotal = ROLE_ORDER.length;
     this.schedule();
   }
 
@@ -205,6 +207,8 @@ export class TUI implements Approver {
   private onKey(k: Key): void {
     const s = this.s;
     if (s.modal && this.approvals.length) return this.onModalKey(k);
+    if (s.picker) return this.onPickerKey(k);
+    if (k.name === 'ctrl' && k.key === 'r') return this.openPicker();
     if (k.name === 'ctrl' && k.key === 'c') return this.onCtrlC();
     if (k.name === 'ctrl' && k.key === 'd') {
       if (!s.input) { this.quit('bye'); return; }
@@ -273,6 +277,118 @@ export class TUI implements Approver {
     if (Date.now() - this.lastCtrlC < 2000) { this.quit('bye'); return; }
     this.lastCtrlC = Date.now();
     this.notice('info', 'Press Ctrl-C again (or Ctrl-D) to quit.');
+  }
+
+  // ----------------------------------------------------- role picker
+  /** Open the "pick your team" screen: toggle roles and choose an AI for each. */
+  private openPicker(): void {
+    const session = this.session;
+    if (!session) return;
+    if (session.running) { this.notice('warn', 'Roles can only be changed between runs. Press Ctrl-C to stop the current run first.'); return; }
+    if (this.asks.length) return;
+    const cfg = this.ctx.config;
+    const usable = this.ctx.providers.filter((p) => p.usable && p.id !== 'mock').map((p) => p.id as string);
+    if (this.ctx.providers.some((p) => p.id === 'mock' && p.usable)) usable.push('mock');
+    const models: Record<string, string[]> = {};
+    for (const p of this.ctx.providers) if (p.models?.length) models[p.id] = p.models.slice(0, 12);
+    const rows: PickerRow[] = ROLE_ORDER.map((r) => {
+      const live = session.agents.get(r);
+      return {
+        id: r, title: ROLES[r].title, label: ROLES[r].label, color: [ROLES[r].color, ROLES[r].basic], brief: ROLES[r].brief,
+        enabled: !!live, provider: session.init.agentProviders?.[r] ?? cfg.agents[r].provider, model: session.init.agentModels?.[r] ?? cfg.agents[r].model,
+      };
+    });
+    const first = Math.max(0, rows.findIndex((r) => r.enabled));
+    const defaultProvider = session.defaultProviderId();
+    this.s.picker = { rows, cursor: first, providers: usable, models, defaultProvider, note: '' };
+    this.pickerStart = JSON.stringify(rows.map((r) => [r.enabled, r.provider, r.model]));
+    this.prev = [];
+    this.schedule();
+  }
+
+  private pickerStart = '';
+
+  private onPickerKey(k: Key): void {
+    const pk = this.s.picker!;
+    const row = pk.rows[pk.cursor];
+    const ch = k.name === 'char' ? k.text.toLowerCase() : '';
+    const move = (d: number) => { pk.cursor = Math.min(pk.rows.length - 1, Math.max(0, pk.cursor + d)); pk.note = ''; };
+    if (k.name === 'escape' || (k.name === 'ctrl' && k.key === 'c')) { this.s.picker = null; this.prev = []; this.schedule(); return; }
+    if (k.name === 'enter') return void this.applyPicker();
+    if (k.name === 'up') move(-1);
+    else if (k.name === 'down') move(1);
+    else if (k.name === 'pageup') move(-8);
+    else if (k.name === 'pagedown') move(8);
+    else if (k.name === 'home') pk.cursor = 0;
+    else if (k.name === 'end') pk.cursor = pk.rows.length - 1;
+    else if (ch === ' ' || ch === 'x') { row.enabled = !row.enabled; pk.note = ''; }
+    else if (k.name === 'left' || k.name === 'right' || k.name === 'tab') {
+      const options: (string | null)[] = [null, ...pk.providers];
+      if (row.provider && !options.includes(row.provider)) options.splice(1, 0, row.provider);
+      const at = Math.max(0, options.indexOf(row.provider));
+      const next = (at + (k.name === 'left' ? options.length - 1 : 1)) % options.length;
+      row.provider = options[next];
+      row.model = null;
+      row.enabled = true;
+      pk.note = row.provider && !pk.providers.includes(row.provider) ? `${row.provider} is not ready; this role will use the default` : '';
+    } else if (ch === 'm') {
+      const list = row.provider ? pk.models[row.provider] ?? [] : pk.models[pk.defaultProvider] ?? [];
+      if (!list.length) pk.note = `no model list for ${row.provider ?? pk.defaultProvider}; set one with: nexus roles set ${row.id} ${row.provider ?? pk.defaultProvider}:<model>`;
+      else {
+        const opts: (string | null)[] = [null, ...list];
+        row.model = opts[(Math.max(0, opts.indexOf(row.model)) + 1) % opts.length];
+        pk.note = '';
+      }
+    } else if (ch === 'r') {
+      for (const r of pk.rows) { r.enabled = DEFAULT_ROLES.includes(r.id as RoleId); r.provider = null; r.model = null; }
+      pk.note = 'back to the 7 default roles';
+    } else if (ch === 'a') {
+      for (const r of pk.rows) r.enabled = true;
+      pk.note = 'all roles on';
+    } else if (ch === 'n') {
+      for (const r of pk.rows) r.enabled = false;
+      pk.note = 'all roles off';
+    } else return;
+    this.schedule();
+  }
+
+  /** Save the picked team: update the live session and remember it in ~/.nexus/config.json. */
+  private applyPicker(): void {
+    const session = this.session;
+    const pk = this.s.picker;
+    if (!session || !pk) return;
+    const enabled = pk.rows.filter((r) => r.enabled).map((r) => r.id as RoleId);
+    if (!enabled.length) { pk.note = 'Turn on at least one role first'; this.schedule(); return; }
+    if (JSON.stringify(pk.rows.map((r) => [r.enabled, r.provider, r.model])) === this.pickerStart) {
+      this.s.picker = null; this.prev = []; this.schedule(); return;
+    }
+    const cfg = this.ctx.config;
+    const before = JSON.parse(JSON.stringify(cfg.agents));
+    for (const r of pk.rows) cfg.agents[r.id as RoleId] = { enabled: r.enabled, provider: (r.provider as any) ?? null, model: r.model };
+    let notices: string[];
+    try {
+      notices = session.rebuildAgents(enabled);
+    } catch (e: any) {
+      Object.assign(cfg.agents, before);
+      pk.note = e.message;
+      this.schedule();
+      return;
+    }
+    try {
+      updateConfigFile(homePaths().config, (raw) => {
+        raw.agents = raw.agents ?? {};
+        for (const r of pk.rows) raw.agents[r.id] = { enabled: r.enabled, provider: r.provider, model: r.model };
+      });
+    } catch (e: any) {
+      this.notice('warn', `Team changed for this session but could not be saved: ${e.message}`);
+    }
+    this.s.picker = null;
+    this.prev = [];
+    this.s.diversity = session.diversityNote();
+    this.syncAgents();
+    this.notice('success', `Team updated: ${enabled.length} role${enabled.length === 1 ? '' : 's'} on — ${enabled.map((r) => ROLES[r].title).join(', ')}`);
+    for (const n of notices) this.notice('warn', n);
+    if (this.s.diversity) this.notice('info', this.s.diversity);
   }
 
   private onModalKey(k: Key): void {
@@ -385,13 +501,14 @@ export class TUI implements Approver {
       '  <text>                 run an objective in the current mode',
       `  /mode <m>              switch mode (${MODES.join(', ')})`,
       '  /<mode> <text>         run once in a mode, e.g. /debate Rust or Python?',
+      '  /roles                 pick which of the 25 roles are on and which AI each uses (or Ctrl-R)',
       '  /agents  /providers    show the team and provider status',
       '  /tasks                 toggle the task panel (Tab focuses it; Enter expands a task)',
       '  /history               recent sessions      /export [md|json]  export this session',
       '  /rollback              undo every file change made in this session',
       '  /cancel                cancel the current run (or Ctrl-C)',
       '  /clear                 clear the screen     /quit  exit (or Ctrl-D)',
-      'Keys: PgUp/PgDn or Shift-↑/↓ scroll · ↑/↓ input history · Ctrl-T tasks · Ctrl-L redraw',
+      'Keys: Ctrl-R pick roles · PgUp/PgDn or Shift-↑/↓ scroll · ↑/↓ input history · Ctrl-T tasks · Ctrl-L redraw',
     ].join('\n') });
   }
 
@@ -411,6 +528,7 @@ export class TUI implements Approver {
         this.s.mode = this.mode;
         this.notice('info', `Mode set to ${this.mode}${this.mode === 'review' ? ' (read-only)' : ''}`);
         return;
+      case 'roles': case 'role': this.openPicker(); return;
       case 'agents':
         if (!this.session) return;
         sys([...this.session.agents.values()].map((a) => `${a.role.label.padEnd(12)} ${a.identity}  [${a.modelKey}]  ${a.state}${a.limitedReason ? ` (${a.limitedReason})` : ''}`).join('\n') + `\n${this.session.diversityNote()}`);

@@ -2,7 +2,14 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { homePaths } from './paths';
 
-export const ROLE_IDS = ['architect', 'developer', 'reviewer', 'debugger', 'security', 'researcher', 'pm'] as const;
+/** The 25 jobs an agent can be given. Each enabled role is one agent with its own AI model. */
+export const ROLE_IDS = [
+  'architect', 'developer', 'reviewer', 'debugger', 'security', 'researcher', 'pm',
+  'frontend', 'backend', 'database', 'devops', 'tester', 'writer', 'designer', 'performance', 'accessibility',
+  'api', 'mobile', 'data', 'ml', 'refactorer', 'release', 'product', 'compliance', 'localization',
+] as const;
+/** Roles that are switched on out of the box; the others are opt-in. */
+export const DEFAULT_ROLES: readonly RoleId[] = ['architect', 'developer', 'reviewer', 'debugger', 'security', 'researcher', 'pm'];
 export type RoleId = (typeof ROLE_IDS)[number];
 
 export const PROVIDER_IDS = ['claude', 'codex', 'gemini', 'copilot', 'ollama', 'mock'] as const;
@@ -52,7 +59,9 @@ export interface NexusConfig {
   };
 }
 
-const agent = (provider: ProviderId | null = null): AgentConfig => ({ enabled: true, provider, model: null });
+const agent = (enabled = true, provider: ProviderId | null = null): AgentConfig => ({ enabled, provider, model: null });
+const defaultAgents = (): Record<RoleId, AgentConfig> =>
+  Object.fromEntries(ROLE_IDS.map((r) => [r, agent(DEFAULT_ROLES.includes(r))])) as Record<RoleId, AgentConfig>;
 const prov = (enabled = true, model: string | null = null): ProviderConfig => ({ enabled, model, extraArgs: [] });
 
 export function defaultConfig(): NexusConfig {
@@ -61,10 +70,7 @@ export function defaultConfig(): NexusConfig {
     defaultProvider: null,
     defaultMode: 'team',
     projectDir: null,
-    agents: {
-      architect: agent(), developer: agent(), reviewer: agent(), debugger: agent(),
-      security: agent(), researcher: agent(), pm: agent(),
-    },
+    agents: defaultAgents(),
     providers: {
       claude: prov(), codex: prov(), gemini: prov(), copilot: prov(), ollama: prov(true, null),
       allowPaidApiKeys: false,
@@ -249,6 +255,15 @@ export function loadConfig(projectDir?: string): { config: NexusConfig; sources:
   const errs = validateConfig(cfg);
   if (errs.length) throw new ConfigError(sources.join(' + ') || 'defaults', errs);
   return { config: cfg, sources };
+}
+
+/** Read a config file (or {}), let `edit` change it, validate the result against the defaults, then save. */
+export function updateConfigFile(file: string, edit: (raw: any) => void): void {
+  const raw = fs.existsSync(file) ? parseJsonc(fs.readFileSync(file, 'utf8')) : {};
+  edit(raw);
+  const errs = validateConfig(deepMerge(defaultConfig(), raw));
+  if (errs.length) throw new ConfigError(file, errs);
+  saveConfig(file, raw);
 }
 
 export function saveConfig(file: string, cfg: unknown): void {

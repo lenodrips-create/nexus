@@ -1,7 +1,7 @@
 import type { AgentState } from '../agents/agent';
 import type { Task } from '../orchestrator/tasks';
 import type { SysStats } from '../core/runner';
-import { formatBytes, formatDuration, padEnd, Painter, sanitize, truncate, visibleWidth, wrap } from './ansi';
+import { formatBytes, formatDuration, padEnd, Painter, sanitize, stripAnsi, truncate, visibleWidth, wrap } from './ansi';
 
 export interface UIEntry {
   id: string;
@@ -36,6 +36,27 @@ export interface UIModal {
   risk?: 'low' | 'medium' | 'high';
 }
 
+export interface PickerRow {
+  id: string;
+  title: string;
+  label: string;
+  color: [number, number];
+  brief: string;
+  enabled: boolean;
+  provider: string | null; // null = the default provider
+  model: string | null;
+}
+
+/** The "pick your team" screen: every role with an on/off switch and its own AI. */
+export interface UIPicker {
+  rows: PickerRow[];
+  cursor: number;
+  providers: string[]; // providers that can be chosen (ready to use)
+  models: Record<string, string[]>; // known models per provider
+  defaultProvider: string;
+  note: string;
+}
+
 export interface UIState {
   version: string;
   sessionName: string;
@@ -62,13 +83,16 @@ export interface UIState {
   modal: UIModal | null;
   diversity: string;
   turns: string;
+  picker: UIPicker | null;
+  rolesOn: number;
+  rolesTotal: number;
 }
 
 export function initialState(version: string): UIState {
   return {
     version, sessionName: '-', sessionId: '', mode: '-', phase: 'Idle', startedAt: Date.now(), providers: [], agents: [],
     entries: [], tasks: [], scroll: 0, showTasks: false, taskCursor: 0, expanded: new Set(), focus: 'input', input: '',
-    cursor: 0, prompt: 'nexus > ', stats: null, usage: null, busy: false, frame: 0, modal: null, diversity: '', turns: '',
+    cursor: 0, prompt: 'nexus > ', stats: null, usage: null, busy: false, frame: 0, modal: null, diversity: '', turns: '', picker: null, rolesOn: 0, rolesTotal: 0,
   };
 }
 
@@ -136,7 +160,7 @@ function entryLines(e: UIEntry, width: number, p: Painter, frame: number): strin
 
 function agentCell(a: UIAgent, w: number, p: Painter, frame: number): string {
   const g = p.g;
-  const label = p.bold(p.fg(a.color[0], a.color[1], padEnd(a.label, 12)));
+  const label = p.bold(p.fg(a.color[0], a.color[1], padEnd(a.label, 14)));
   let icon = ' ';
   let act = a.activity || STATE_LABEL[a.state];
   if (a.state === 'working' || a.state === 'queued') icon = p.accent(g.spinner[frame % g.spinner.length]);
@@ -187,7 +211,9 @@ export function buildFrame(s: UIState, width: number, height: number, p: Painter
 
   // header
   const left = ` ${p.bold(p.accent('NEXUS AI'))}`;
-  const right = p.gray(`v${s.version} `);
+  const hints = s.rolesTotal ? [`Ctrl-R pick roles (${s.rolesOn}/${s.rolesTotal} on)  `, `Ctrl-R roles ${s.rolesOn}/${s.rolesTotal}  `, ''] : [''];
+  const room = W - visibleWidth(left) - 2 - `v${s.version} `.length;
+  const right = p.gray(`${hints.find((h) => h.length <= room) ?? ''}v${s.version} `);
   lines.push(left + ' '.repeat(Math.max(1, W - visibleWidth(left) - visibleWidth(right))) + right);
   lines.push(rule);
   const connected = s.providers.filter((x) => x.usable);
@@ -199,13 +225,26 @@ export function buildFrame(s: UIState, width: number, height: number, p: Painter
   lines.push(truncate(prov, W));
   lines.push('');
 
-  // agents grid
+  // agents grid (up to 25 agents: more columns, and idle ones fold into a "+N more" line)
   const compact = H < 26;
-  const cols = compact ? Math.max(1, Math.floor(W / 34)) : W >= 100 ? 2 : 1;
+  let cols = compact ? Math.max(1, Math.floor(W / 34)) : W >= 100 ? 2 : 1;
+  if (s.agents.length > cols * 4) cols = Math.max(cols, Math.min(4, Math.floor(W / 32)));
   const cellW = Math.floor(W / cols);
-  for (let i = 0; i < s.agents.length; i += cols) {
-    lines.push(s.agents.slice(i, i + cols).map((a) => agentCell(a, cellW, p, s.frame)).join(''));
+  const maxRows = compact ? 3 : Math.max(3, Math.min(8, Math.floor(H / 5)));
+  let visible = s.agents;
+  let hidden = 0;
+  if (s.agents.length > cols * maxRows) {
+    const room = cols * maxRows;
+    const active = s.agents.filter((a) => !['idle', 'done', 'disabled'].includes(a.state));
+    const rest = s.agents.filter((a) => !active.includes(a));
+    const keep = new Set([...active, ...rest].slice(0, room));
+    visible = s.agents.filter((a) => keep.has(a));
+    hidden = s.agents.length - visible.length;
   }
+  for (let i = 0; i < visible.length; i += cols) {
+    lines.push(visible.slice(i, i + cols).map((a) => agentCell(a, cellW, p, s.frame)).join(''));
+  }
+  if (hidden) lines.push(truncate(p.gray(` +${hidden} more agents (Ctrl-R shows the whole team)`), W));
   if (s.diversity && !compact) lines.push(truncate(p.gray(` ${s.diversity}`), W));
   lines.push(rule);
 
@@ -226,15 +265,19 @@ export function buildFrame(s: UIState, width: number, height: number, p: Painter
     cur = s.cursor - start;
   }
   bottom.push(` ${promptStr}${shown}`);
-  const keys = s.modal
+  const keys = s.picker
+    ? '↑↓ move · Space on/off · ←/→ choose AI · m model · r defaults · Enter save · Esc cancel'
+    : s.modal
     ? 'y approve · n decline · a always (session) · ↑↓ PgUp/PgDn scroll'
-    : s.busy ? 'Ctrl-C cancel run · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit' : 'Enter run · /help commands · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit';
+    : s.busy ? 'Ctrl-C cancel run · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit' : 'Enter run · Ctrl-R roles · /help commands · PgUp/PgDn scroll · Tab tasks · Ctrl-D quit';
   bottom.push(truncate(p.gray(` ${keys}`), W));
 
   const convH = Math.max(1, H - lines.length - bottom.length);
   let conv: string[];
   let total = 0;
-  if (s.modal) {
+  if (s.picker) {
+    conv = pickerLines(s.picker, W, convH, p);
+  } else if (s.modal) {
     conv = modalLines(s.modal, W, convH, p);
   } else {
     const all: string[] = [];
@@ -249,8 +292,37 @@ export function buildFrame(s: UIState, width: number, height: number, p: Painter
   }
   lines.push(...conv, ...bottom);
   const inputRow = lines.length - 2;
-  const cursor = s.modal ? null : { row: inputRow, col: 1 + visibleWidth(s.prompt) + visibleWidth(shown.slice(0, cur)) };
+  const cursor = s.modal || s.picker ? null : { row: inputRow, col: 1 + visibleWidth(s.prompt) + visibleWidth(shown.slice(0, cur)) };
   return { lines: lines.slice(0, H), cursor, totalConversationLines: total };
+}
+
+function pickerLines(pk: UIPicker, W: number, H: number, p: Painter): string[] {
+  const g = p.g;
+  const on = pk.rows.filter((r) => r.enabled);
+  const head = [
+    p.inverse(padEnd(` PICK YOUR TEAM · ${on.length} of ${pk.rows.length} roles on `, W)),
+    truncate(p.gray(' Each role is one agent. Give each its own AI, or leave it on the default.'), W),
+    p.gray(g.thin.repeat(W)),
+  ];
+  const ai = (r: PickerRow) => `${r.provider ?? `default (${pk.defaultProvider})`}${r.model ? `:${r.model}` : ''}`;
+  const kinds = new Set(on.map((r) => `${r.provider ?? pk.defaultProvider}:${r.model ?? ''}`));
+  const foot = [
+    p.gray(g.thin.repeat(W)),
+    truncate(` ${on.length ? `${kinds.size} different AI setting${kinds.size === 1 ? '' : 's'} among the roles that are on${kinds.size === 1 ? ' — they all share one underlying model' : ''}` : p.red('Turn on at least one role')}${pk.note ? `  ${g.vbar}  ${pk.note}` : ''}`, W),
+  ];
+  const avail = Math.max(1, H - head.length - foot.length);
+  const start = Math.min(Math.max(0, pk.cursor - Math.floor(avail / 2)), Math.max(0, pk.rows.length - avail));
+  const body = pk.rows.slice(start, start + avail).map((r, i) => {
+    const idx = start + i;
+    const sel = idx === pk.cursor;
+    const box = r.enabled ? p.green('[x]') : p.gray('[ ]');
+    const title = p.bold(p.fg(r.color[0], r.color[1], padEnd(r.title, 25)));
+    const ais = padEnd(r.enabled ? ai(r) : p.gray(ai(r)), 26);
+    const line = ` ${sel ? g.more : ' '} ${box} ${padEnd(String(idx + 1), 3)}${title}${ais}${W >= 100 ? p.gray(r.brief.replace(/^You /, '')) : ''}`;
+    return sel ? p.inverse(padEnd(truncate(stripAnsi(line), W), W)) : truncate(line, W);
+  });
+  while (body.length < avail) body.push('');
+  return [...head, ...body, ...foot];
 }
 
 function modalLines(m: UIModal, W: number, H: number, p: Painter): string[] {
